@@ -3,6 +3,8 @@
 **A digital spirit board that draws one cosmic message and spells it through the
 planchette.**
 
+![Ghost Note antique parchment Ouija spirit board](screenshots/hero.jpg)
+
 Ghost Note is intentionally simple now: open `https://ghostnote.rip`, summon the
 board, and receive one message per browser each day. No accounts, no chat, no
 guestbook, no queue, no onboarding modal. The whole app is the little moment of

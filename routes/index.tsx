@@ -76,7 +76,7 @@ export default function Home({ data }: PageProps<HomeData>) {
     <>
       <div class="spooky-vignette" aria-hidden="true"></div>
 
-      <main class="page-shell" aria-label="Ghost Note oracle">
+      <main id="main-content" class="page-shell" aria-label="Ghost Note oracle">
         <h1 class="sr-only">Ghost Note</h1>
         <p class="sr-only">
           A one-message spirit board. Summon the reading, then the final omen is

@@ -106,6 +106,7 @@ export default function App({ Component }: PageProps) {
         </script>
       </head>
       <body>
+        <a href="#main-content" class="skip-link">Skip to board</a>
         <Component />
       </body>
     </html>

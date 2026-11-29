@@ -6,7 +6,7 @@ export const config: RouteConfig = {
 
 export default function Error404() {
   return (
-    <main class="not-found-shell">
+    <main id="main-content" class="not-found-shell">
       <div class="not-found-card">
         <p class="eyebrow">Signal lost</p>
         <h1>404</h1>

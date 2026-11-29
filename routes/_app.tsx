@@ -25,7 +25,7 @@ const structuredData = {
   "creator": {
     "@type": "Person",
     "name": "Pablo Alvarado",
-    "url": "https://pibul.us",
+    "url": "https://madebypablo.app/",
   },
 };
 
@@ -69,13 +69,13 @@ export default function App({ Component }: PageProps) {
           content="black-translucent"
         />
         <meta name="theme-color" content="#0f0c15" />
-        <link rel="canonical" href={SITE_URL} />
+        <link rel="canonical" href={`${SITE_URL}/`} />
 
         <meta property="og:site_name" content={SITE_NAME} />
         <meta property="og:title" content={TITLE} />
         <meta property="og:description" content={DESCRIPTION} />
         <meta property="og:type" content="website" />
-        <meta property="og:url" content={SITE_URL} />
+        <meta property="og:url" content={`${SITE_URL}/`} />
         <meta property="og:image" content={OG_IMAGE} />
         <meta property="og:image:secure_url" content={OG_IMAGE} />
         <meta property="og:image:type" content="image/png" />

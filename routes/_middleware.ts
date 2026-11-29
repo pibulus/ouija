@@ -47,7 +47,8 @@ export async function handler(
         status: 403,
         headers: {
           "Content-Type": "text/plain; charset=utf-8",
-          "Cache-Control": "public, max-age=3600",
+          "Cache-Control": "private, no-store",
+          "Vary": "User-Agent",
           "X-Robots-Tag": "noindex, nofollow",
         },
       });

@@ -2,9 +2,11 @@ import type { Handlers, PageProps, RouteConfig } from "$fresh/server.ts";
 import { getCookies, setCookie } from "$std/http/cookie.ts";
 import PlanchetteBoard from "../islands/PlanchetteBoard.tsx";
 import {
-  getBoardImageSourceAt,
-  listBoardImageSources,
-} from "../utils/boardImages.ts";
+  BOARD_THEMES,
+  type BoardThemeId,
+  getBoardThemeAt,
+  getBoardThemeCount,
+} from "../utils/boardThemes.ts";
 import {
   getOracleMessageAt,
   getOracleMessageCount,
@@ -16,7 +18,7 @@ export const config: RouteConfig = {
 
 type HomeData = {
   message: string;
-  boardImageSrc: string;
+  themeId: BoardThemeId;
 };
 
 const DEVICE_COOKIE = "ghost_note_device";
@@ -26,29 +28,32 @@ const UUID_PATTERN =
 
 export const handler: Handlers<HomeData> = {
   async GET(req, ctx) {
+    const url = new URL(req.url);
     const cookies = getCookies(req.headers);
     const existingDeviceId = cookies[DEVICE_COOKIE];
     const deviceId = isDeviceId(existingDeviceId)
       ? existingDeviceId
       : crypto.randomUUID();
     const readingDay = getReadingDay();
-    const boardImages = listBoardImageSources();
 
-    const [messageIndex, boardImageIndex] = await Promise.all([
+    const [messageIndex, themeIndex] = await Promise.all([
       getDailyIndex(deviceId, readingDay, "message", getOracleMessageCount()),
-      getDailyIndex(deviceId, readingDay, "board", boardImages.length),
+      getDailyIndex(deviceId, readingDay, "board", getBoardThemeCount()),
     ]);
+
+    const requestedTheme = url.searchParams.get("theme");
+    const validOverride = BOARD_THEMES.find((t) => t.id === requestedTheme)?.id;
+    const themeId = validOverride ?? getBoardThemeAt(themeIndex).id;
 
     const response = await ctx.render({
       message: getOracleMessageAt(messageIndex),
-      boardImageSrc: getBoardImageSourceAt(boardImageIndex, boardImages),
+      themeId,
     });
     const headers = new Headers(response.headers);
     headers.set("Cache-Control", "private, no-store");
     headers.append("Vary", "Cookie");
 
     if (deviceId !== existingDeviceId) {
-      const url = new URL(req.url);
       const forwardedProto = req.headers.get("x-forwarded-proto");
       setCookie(headers, {
         name: DEVICE_COOKIE,
@@ -70,7 +75,7 @@ export const handler: Handlers<HomeData> = {
 };
 
 export default function Home({ data }: PageProps<HomeData>) {
-  const { message, boardImageSrc } = data;
+  const { message, themeId } = data;
 
   return (
     <>
@@ -82,7 +87,7 @@ export default function Home({ data }: PageProps<HomeData>) {
           A one-message spirit board. Summon the reading, then the final omen is
           announced after the planchette finishes spelling.
         </p>
-        <PlanchetteBoard message={message} boardImageSrc={boardImageSrc} />
+        <PlanchetteBoard message={message} themeId={themeId} />
       </main>
     </>
   );

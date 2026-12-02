@@ -1,8 +1,34 @@
 import type { JSX } from "preact";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useRef, useState } from "preact/hooks";
+import SpiritBoard from "../components/SpiritBoard.tsx";
+import {
+  type BoardTheme,
+  type BoardThemeId,
+  getBoardThemeById,
+} from "../utils/boardThemes.ts";
+import { BOARD_KEYS } from "../utils/boardVectorData.ts";
 
-type RawCoord = { key: string; x: number; y: number };
 type Vec2 = { x: number; y: number };
+type TargetStep = {
+  key: string;
+  point: Vec2;
+  spaceBefore: boolean;
+  displayChar: string | null;
+};
+type SpelledToken = {
+  id: number;
+  char: string;
+};
+type DustMote = {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  r: number;
+  alpha: number;
+  phase: number;
+  speed: number;
+};
 type HauntProfile = {
   name: "restless" | "heavy" | "shy" | "sharp";
   speedMultiplier: number;
@@ -18,108 +44,69 @@ type HauntProfile = {
 
 type Props = {
   message: string;
-  boardImageSrc?: string;
+  themeId?: BoardThemeId;
   startDelayMs?: number;
   pauseMs?: number;
   speedPxPerSec?: number;
 };
 
-const RAW_COORDS: RawCoord[] = [
-  { key: "YES", x: 0.2022, y: 0.1557 },
-  { key: "NO", x: 0.7647, y: 0.1568 },
-  { key: "A", x: 0.1435, y: 0.4171 },
-  { key: "B", x: 0.2020, y: 0.3717 },
-  { key: "C", x: 0.2485, y: 0.3344 },
-  { key: "D", x: 0.3151, y: 0.3065 },
-  { key: "E", x: 0.3675, y: 0.2882 },
-  { key: "F", x: 0.4239, y: 0.2791 },
-  { key: "G", x: 0.4806, y: 0.2892 },
-  { key: "H", x: 0.5553, y: 0.2935 },
-  { key: "I", x: 0.6138, y: 0.3069 },
-  { key: "J", x: 0.6590, y: 0.3340 },
-  { key: "K", x: 0.7091, y: 0.3561 },
-  { key: "L", x: 0.7643, y: 0.3938 },
-  { key: "M", x: 0.8345, y: 0.4270 },
-  { key: "N", x: 0.1473, y: 0.5606 },
-  { key: "O", x: 0.1990, y: 0.5099 },
-  { key: "P", x: 0.2515, y: 0.4747 },
-  { key: "Q", x: 0.3009, y: 0.4484 },
-  { key: "R", x: 0.3539, y: 0.4300 },
-  { key: "S", x: 0.4074, y: 0.4145 },
-  { key: "T", x: 0.4542, y: 0.4151 },
-  { key: "U", x: 0.5122, y: 0.4156 },
-  { key: "V", x: 0.5696, y: 0.4377 },
-  { key: "W", x: 0.6335, y: 0.4638 },
-  { key: "X", x: 0.6797, y: 0.5001 },
-  { key: "Y", x: 0.7344, y: 0.5463 },
-  { key: "Z", x: 0.8017, y: 0.5924 },
-  { key: "1", x: 0.2486, y: 0.6322 },
-  { key: "2", x: 0.3011, y: 0.6315 },
-  { key: "3", x: 0.3612, y: 0.6316 },
-  { key: "4", x: 0.4201, y: 0.6350 },
-  { key: "5", x: 0.4764, y: 0.6308 },
-  { key: "6", x: 0.5350, y: 0.6343 },
-  { key: "7", x: 0.5921, y: 0.6264 },
-  { key: "8", x: 0.6468, y: 0.6325 },
-  { key: "9", x: 0.7047, y: 0.6323 },
-  { key: "0", x: 0.7580, y: 0.6323 },
-  { key: "GOODBYE", x: 0.4935, y: 0.7642 },
-];
-
 const PLANCHETTE_SIZE = 168;
 const PLANCHETTE_EYE_ANCHOR = { x: 0.5, y: 0.37 };
-const LANDING_DRIFT_PX = 2;
-const GOODBYE_DRIFT_PX = 2;
-const FILM_GRAIN_MIN_FRAME_MS = 72;
-const FILM_GRAIN_FRAME_JITTER_MS = 96;
+const LANDING_DRIFT_PX = 1.1;
+const GOODBYE_DRIFT_PX = 1.4;
+const EMBER_LINGER_MS = 6500;
+const WORD_PAUSE_MS = 230;
+const FILM_GRAIN_MIN_FRAME_MS = 84;
+const FILM_GRAIN_FRAME_JITTER_MS = 90;
+
 const HAUNT_PROFILES: HauntProfile[] = [
   {
     name: "restless",
-    speedMultiplier: 1.05,
-    pauseMultiplier: 0.88,
-    driftMultiplier: 1.22,
-    overshootChance: 0.5,
-    hesitationChance: 0.22,
-    grainOpacity: 0.28,
-    grainContrast: 1.5,
-    toneShift: 1.08,
-    finalHoldMs: 1250,
+    speedMultiplier: 1.04,
+    pauseMultiplier: 0.92,
+    driftMultiplier: 1.15,
+    overshootChance: 0.34,
+    hesitationChance: 0.14,
+    grainOpacity: 0.24,
+    grainContrast: 1.32,
+    toneShift: 1.06,
+    finalHoldMs: 1350,
   },
   {
     name: "heavy",
-    speedMultiplier: 0.78,
-    pauseMultiplier: 1.28,
-    driftMultiplier: 0.84,
-    overshootChance: 0.32,
-    hesitationChance: 0.28,
-    grainOpacity: 0.22,
-    grainContrast: 1.24,
-    toneShift: 0.82,
-    finalHoldMs: 1850,
+    speedMultiplier: 0.82,
+    pauseMultiplier: 1.2,
+    driftMultiplier: 0.85,
+    overshootChance: 0.22,
+    hesitationChance: 0.16,
+    grainOpacity: 0.2,
+    grainContrast: 1.18,
+    toneShift: 0.84,
+    finalHoldMs: 1800,
   },
   {
     name: "shy",
     speedMultiplier: 0.9,
-    pauseMultiplier: 1.18,
+    pauseMultiplier: 1.12,
     driftMultiplier: 1,
-    overshootChance: 0.24,
-    hesitationChance: 0.34,
-    grainOpacity: 0.2,
-    grainContrast: 1.18,
+    overshootChance: 0.18,
+    hesitationChance: 0.18,
+    grainOpacity: 0.19,
+    grainContrast: 1.14,
     toneShift: 0.94,
     finalHoldMs: 1600,
   },
   {
     name: "sharp",
-    speedMultiplier: 1,
-    pauseMultiplier: 0.96,
-    driftMultiplier: 1.12,
-    overshootChance: 0.44,
-    hesitationChance: 0.18,
-    grainOpacity: 0.25,
-    grainContrast: 1.38,
-    toneShift: 1.18,
-    finalHoldMs: 1300,
+    speedMultiplier: 0.98,
+    pauseMultiplier: 0.98,
+    driftMultiplier: 1.05,
+    overshootChance: 0.28,
+    hesitationChance: 0.12,
+    grainOpacity: 0.22,
+    grainContrast: 1.26,
+    toneShift: 1.14,
+    finalHoldMs: 1400,
   },
 ];
 
@@ -127,44 +114,86 @@ function createHauntProfile() {
   return HAUNT_PROFILES[Math.floor(Math.random() * HAUNT_PROFILES.length)];
 }
 
+function buildThemeCssVars(theme: BoardTheme): JSX.CSSProperties {
+  return {
+    "--room-bg": theme.roomBg,
+    "--room-glow-a": theme.roomGlowA,
+    "--room-glow-b": theme.roomGlowB,
+    "--board-frame-ink": theme.frameInk,
+    "--board-title-ink": theme.titleInk,
+    "--board-answer-ink": theme.answerInk,
+    "--board-letter-ink": theme.letterInk,
+    "--key-prox-ink": theme.proxInk,
+    "--key-active-ink": theme.activeInk,
+    "--key-active-glow-inner": theme.activeGlowInner,
+    "--key-active-glow-outer": theme.activeGlowOuter,
+    "--key-ember-ink": theme.emberInk,
+    "--key-ember-glow": theme.emberGlow,
+    "--key-haunted-ink": theme.hauntedInk,
+    "--key-haunted-glow": theme.hauntedGlow,
+    "--lantern-glow": theme.lanternGlow,
+    "--board-rim": theme.borderRim,
+    "--planchette-filter": theme.planchetteFilter,
+  } as JSX.CSSProperties;
+}
+
 export default function PlanchetteBoard({
   message,
-  boardImageSrc = "/ghostboard.png",
-  startDelayMs = 760,
-  pauseMs = 340,
-  speedPxPerSec = 330,
+  themeId = "charcoal",
+  startDelayMs = 680,
+  pauseMs = 520,
+  speedPxPerSec = 290,
 }: Props) {
+  const theme = getBoardThemeById(themeId);
   const sceneRef = useRef<HTMLElement | null>(null);
   const boardWrapRef = useRef<HTMLDivElement | null>(null);
   const boardRef = useRef<HTMLDivElement | null>(null);
   const planchetteRef = useRef<HTMLDivElement | null>(null);
-  const boardImageRef = useRef<HTMLImageElement | null>(null);
   const filmCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const dustCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const backgroundAudioRef = useRef<HTMLAudioElement | null>(null);
-  const boardReadyRef = useRef(false);
   const hauntRef = useRef(createHauntProfile());
-  const keyElementsRef = useRef(new Map<string, HTMLElement>());
+  const keyElementsRef = useRef(new Map<string, SVGGElement>());
+  const emberTimersRef = useRef(
+    new Map<string, ReturnType<typeof setTimeout>>(),
+  );
+  const nearKeysRef = useRef(new Set<string>());
   const keyCentersRef = useRef(new Map<string, Vec2>());
   const boardSizeRef = useRef<Vec2>({ x: 0, y: 0 });
   const sceneSizeRef = useRef<Vec2>({ x: 0, y: 0 });
   const boardWrapSizeRef = useRef<Vec2>({ x: 0, y: 0 });
   const planchetteSizeRef = useRef<Vec2>({
     x: PLANCHETTE_SIZE,
-    y: Math.round(PLANCHETTE_SIZE * 2 / 3),
+    y: Math.round((PLANCHETTE_SIZE * 2) / 3),
   });
   const cameraOffsetRef = useRef<Vec2>({ x: 0, y: 0 });
   const runningRef = useRef(false);
   const cancelledRef = useRef(false);
+  const tokenCounterRef = useRef(0);
+
   const [phase, setPhase] = useState<"summoning" | "spelling" | "complete">(
     "summoning",
   );
   const [boardReady, setBoardReady] = useState(false);
+  const [spelledTokens, setSpelledTokens] = useState<SpelledToken[]>([]);
+
+  const handleRegisterKey = useCallback(
+    (key: string, el: SVGGElement | null) => {
+      if (!el) {
+        keyElementsRef.current.delete(key);
+        return;
+      }
+      keyElementsRef.current.set(key, el);
+    },
+    [],
+  );
 
   useEffect(() => {
     const boardEl = boardRef.current;
     if (!boardEl) return;
     const recompute = () => recomputeLayout();
     recompute();
+    setBoardReady(true);
     const resizeObserver = new ResizeObserver(recompute);
     resizeObserver.observe(boardEl);
     globalThis.addEventListener("resize", recompute);
@@ -173,48 +202,6 @@ export default function PlanchetteBoard({
       globalThis.removeEventListener("resize", recompute);
     };
   }, []);
-
-  useEffect(() => {
-    const img = boardImageRef.current;
-    if (!img) return;
-    let cancelled = false;
-    boardReadyRef.current = false;
-    setBoardReady(false);
-
-    const markReady = async () => {
-      try {
-        await img.decode();
-      } catch {
-        // A failed decode should not trap the user on the summon screen.
-      }
-      if (cancelled) return;
-      recomputeLayout();
-      boardReadyRef.current = true;
-      setBoardReady(true);
-    };
-
-    if (img.complete && img.naturalWidth > 0) {
-      void markReady();
-    } else {
-      img.addEventListener("load", markReady, { once: true });
-      img.addEventListener("error", markReady, { once: true });
-    }
-
-    // Failsafe timer so user is never trapped in waking state
-    const failsafe = globalThis.setTimeout(() => {
-      if (cancelled) return;
-      recomputeLayout();
-      boardReadyRef.current = true;
-      setBoardReady(true);
-    }, 1200);
-
-    return () => {
-      cancelled = true;
-      globalThis.clearTimeout(failsafe);
-      img.removeEventListener("load", markReady);
-      img.removeEventListener("error", markReady);
-    };
-  }, [boardImageSrc]);
 
   useEffect(() => {
     const planchette = planchetteRef.current;
@@ -230,15 +217,19 @@ export default function PlanchetteBoard({
   }, []);
 
   useEffect(() => {
+    const canvas = dustCanvasRef.current;
+    if (!canvas || shouldReduceMotion()) return;
+    return startDustMotes(canvas);
+  }, []);
+
+  useEffect(() => {
     cancelledRef.current = false;
     setPhase("summoning");
+    setSpelledTokens([]);
 
     return () => {
       cancelledRef.current = true;
-      keyElementsRef.current.forEach((el) => {
-        el.classList.remove("active");
-        el.classList.remove("haunted");
-      });
+      clearAllKeyStates();
       backgroundAudioRef.current?.pause();
     };
   }, [message]);
@@ -253,7 +244,7 @@ export default function PlanchetteBoard({
         if (stopped || phase !== "summoning") return;
         pulseWaitingLetter();
         schedule();
-      }, randomBetween(1150, 2600));
+      }, randomBetween(1250, 2700));
     };
 
     schedule();
@@ -261,7 +252,7 @@ export default function PlanchetteBoard({
     return () => {
       stopped = true;
       if (timer !== undefined) globalThis.clearTimeout(timer);
-      keyElementsRef.current.forEach((el) => el.classList.remove("haunted"));
+      keyElementsRef.current.forEach((el) => el.classList.remove("is-haunted"));
     };
   }, [phase]);
 
@@ -269,10 +260,12 @@ export default function PlanchetteBoard({
     if (runningRef.current || phase !== "summoning") {
       return;
     }
-    boardReadyRef.current = true;
     setBoardReady(true);
     recomputeLayout();
     cancelledRef.current = false;
+    setSpelledTokens([]);
+    tokenCounterRef.current = 0;
+    clearAllKeyStates();
     try {
       cueBackgroundAudio();
     } catch {
@@ -295,8 +288,6 @@ export default function PlanchetteBoard({
         if (!shouldReduceMotion()) {
           await delay(startDelayMs);
         }
-        if (cancelledRef.current) return;
-        await waitForBoardImage();
         if (cancelledRef.current) return;
         await waitForBoardLayout();
         if (cancelledRef.current) return;
@@ -324,67 +315,80 @@ export default function PlanchetteBoard({
     const planchetteHeight = planchetteSizeRef.current.y || PLANCHETTE_SIZE;
     const margin = planchetteHeight * 0.18;
     const start = {
-      x: boardSize.x * 0.86,
+      x: boardSize.x * 0.85,
       y: Math.min(boardSize.y - margin, boardSize.y * 0.84),
     };
     const exit = {
-      x: boardSize.x * 0.2,
+      x: boardSize.x * 0.18,
       y: Math.min(boardSize.y - margin * 0.6, boardSize.y * 0.86),
     };
     const haunt = hauntRef.current;
     const readingSpeed = speedPxPerSec * haunt.speedMultiplier;
     const readingPause = pauseMs * haunt.pauseMultiplier;
+
     setPlanchettePosition(planchette, start);
-    await fade(planchette, 0, 1, 620);
+    setLanternVisibility(1);
+    await fade(planchette, 0, 1, 680);
     if (cancelledRef.current) return;
+
     let cursor = { ...start };
     let lastKey: string | null = null;
-    for (const { key, point } of targets) {
+
+    for (const target of targets) {
       if (cancelledRef.current) return;
+      const { key, point, spaceBefore, displayChar } = target;
+
+      if (spaceBefore) {
+        await delay(WORD_PAUSE_MS * haunt.pauseMultiplier);
+        if (cancelledRef.current) return;
+      }
+
       const landing = driftLanding(
         point,
         (key === "GOODBYE" ? GOODBYE_DRIFT_PX : LANDING_DRIFT_PX) *
           haunt.driftMultiplier,
       );
+
       if (key === lastKey) {
         const liftPoint = {
-          x: cursor.x + randomBetween(-10, 10),
-          y: cursor.y - randomBetween(38, 64),
+          x: cursor.x + randomBetween(-14, 14),
+          y: cursor.y - randomBetween(42, 66),
         };
         await movePlanchetteWithSpring(
           planchette,
           cursor,
           liftPoint,
-          readingSpeed * 0.74,
+          readingSpeed * 0.78,
           false,
         );
         if (cancelledRef.current) return;
-        await delay(randomBetween(145, 235));
+        await delay(randomBetween(140, 210));
         if (cancelledRef.current) return;
         await movePlanchetteWithSpring(
           planchette,
           liftPoint,
           landing,
-          readingSpeed * 0.78,
+          readingSpeed * 0.82,
+          false,
         );
       } else {
         const falseTarget = pickHesitationTarget(key, point);
         if (falseTarget && Math.random() < haunt.hesitationChance) {
           const falseLanding = driftLanding(
             falseTarget.point,
-            LANDING_DRIFT_PX * 0.72 * haunt.driftMultiplier,
+            LANDING_DRIFT_PX * 1.4,
           );
           await movePlanchetteWithSpring(
             planchette,
             cursor,
             falseLanding,
-            readingSpeed * 0.66,
+            readingSpeed * 0.72,
             false,
           );
           if (cancelledRef.current) return;
           setKeyHaunted(falseTarget.key, true);
           softKnock();
-          await delay(randomBetween(170, 320) * haunt.pauseMultiplier);
+          await delay(randomBetween(160, 270) * haunt.pauseMultiplier);
           if (cancelledRef.current) return;
           setKeyHaunted(falseTarget.key, false);
           cursor = falseLanding;
@@ -397,88 +401,119 @@ export default function PlanchetteBoard({
           readingSpeed,
         );
       }
+
       if (cancelledRef.current) return;
-      setKeyActive(key, true);
-      softBlip();
-      if (key === "GOODBYE") goodbyeTone();
-      await delay(readingPause + randomBetween(-50, 120));
+
+      // Strike the letter: crisp separation glow + whisper transcript reveal
+      activateKeyStrike(key);
+      if (displayChar !== null) {
+        appendSpelledChars(spaceBefore ? ` ${displayChar}` : displayChar);
+      }
+      if (key === "GOODBYE") {
+        goodbyeTone();
+      } else {
+        softBlip();
+      }
+
+      const holdMs = key === "GOODBYE"
+        ? haunt.finalHoldMs
+        : readingPause + randomBetween(-45, 110);
+      await delay(holdMs);
       if (cancelledRef.current) return;
-      setKeyActive(key, false);
+
+      // Transition from active blaze into a lingering smoldering ember trail
+      coolKeyToEmber(key);
       cursor = landing;
       lastKey = key;
     }
-    await delay(haunt.finalHoldMs);
+
+    await delay(280);
     if (cancelledRef.current) return;
+
     await movePlanchetteWithSpring(
       planchette,
       cursor,
       exit,
       readingSpeed * 0.82,
+      false,
     );
     if (cancelledRef.current) return;
-    await fade(planchette, 1, 0, 700);
+
+    setLanternVisibility(0);
+    clearProximityKeys();
+    await fade(planchette, 1, 0, 740);
     if (cancelledRef.current) return;
+
     planchette.style.transform = "translate(-9999px, -9999px)";
     await settleCamera();
   }
 
-  function buildTargets(spelledMessage: string) {
+  function appendSpelledChars(chars: string) {
+    setSpelledTokens((prev) => {
+      const additions: SpelledToken[] = [];
+      for (const ch of chars) {
+        tokenCounterRef.current += 1;
+        additions.push({ id: tokenCounterRef.current, char: ch });
+      }
+      return [...prev, ...additions];
+    });
+  }
+
+  function buildTargets(spelledMessage: string): TargetStep[] {
     const centers = keyCentersRef.current;
-    const results: { key: string; point: Vec2 }[] = [];
+    const results: TargetStep[] = [];
+    let pendingSpace = false;
+
     for (const char of spelledMessage) {
+      if (char === " ") {
+        if (results.length > 0) pendingSpace = true;
+        continue;
+      }
       const key = normalizeToKey(char);
       if (!key) continue;
       const point = centers.get(key);
       if (!point) continue;
-      results.push({ key, point });
+      results.push({
+        key,
+        point,
+        spaceBefore: pendingSpace,
+        displayChar: char,
+      });
+      pendingSpace = false;
     }
+
     const goodbye = centers.get("GOODBYE");
     if (results.length && goodbye) {
-      results.push({ key: "GOODBYE", point: goodbye });
+      results.push({
+        key: "GOODBYE",
+        point: goodbye,
+        spaceBefore: false,
+        displayChar: null,
+      });
     }
     return results;
   }
 
   return (
     <section
-      class="board-scene"
+      class={`board-scene theme-${theme.id} phase-${phase}`}
+      style={buildThemeCssVars(theme)}
       ref={sceneRef}
       aria-label="Spirit board reading"
       aria-busy={phase === "spelling"}
     >
+      <div class="room-candle-ambience" aria-hidden="true" />
+      <canvas
+        ref={dustCanvasRef}
+        class="dust-motes"
+        aria-hidden="true"
+      />
+
       <div class="board-wrap" ref={boardWrapRef}>
         <div class="board-grid" ref={boardRef}>
-          <img
-            ref={boardImageRef}
-            src={boardImageSrc}
-            alt="A dark spirit board used to spell the oracle message"
-            draggable={false}
-          />
-          <div class="board-keys" aria-hidden="true">
-            {RAW_COORDS.map(({ key, x, y }) => {
-              const extra = key === "GOODBYE" ? " goodbye" : "";
-              return (
-                <span
-                  key={key}
-                  class={`board-key ${key.toLowerCase()}${extra}`}
-                  data-key={key}
-                  style={{
-                    left: `${(x * 100).toFixed(2)}%`,
-                    top: `${(y * 100).toFixed(2)}%`,
-                  } as JSX.CSSProperties}
-                  ref={(el) => {
-                    if (!el) {
-                      keyElementsRef.current.delete(key);
-                      return;
-                    }
-                    keyElementsRef.current.set(key, el);
-                  }}
-                >
-                  <span>{key}</span>
-                </span>
-              );
-            })}
-          </div>
+          <SpiritBoard theme={theme} onRegisterKey={handleRegisterKey} />
+          <div class="board-candle-wash" aria-hidden="true" />
+          <div class="board-lantern" aria-hidden="true" />
           <div ref={planchetteRef} class="planchette" aria-hidden="true">
             <img
               src="/planchette.png"
@@ -494,6 +529,7 @@ export default function PlanchetteBoard({
           />
         </div>
       </div>
+
       <audio
         ref={backgroundAudioRef}
         src="/ambient_loop.mp3"
@@ -502,6 +538,25 @@ export default function PlanchetteBoard({
         playsInline
         class="ambient-player"
       />
+
+      {phase === "spelling" && (
+        <div
+          class={`live-whisper ${spelledTokens.length ? "has-text" : ""}`}
+          aria-hidden="true"
+        >
+          <span class="live-whisper-track">
+            {spelledTokens.map((token) => (
+              <span
+                key={token.id}
+                class={token.char === " " ? "whisper-space" : "whisper-char"}
+              >
+                {token.char === " " ? "\u00A0" : token.char}
+              </span>
+            ))}
+          </span>
+        </div>
+      )}
+
       <p
         class={`oracle-result ${phase === "complete" ? "is-complete" : ""}`}
         aria-live="polite"
@@ -520,6 +575,7 @@ export default function PlanchetteBoard({
           ? "The board is waiting."
           : "The board is waking."}
       </p>
+
       {phase === "summoning" && (
         <div class="summon-actions">
           <button
@@ -533,6 +589,7 @@ export default function PlanchetteBoard({
           </button>
         </div>
       )}
+
       {phase === "complete" && (
         <div class="reading-actions">
           <a
@@ -559,34 +616,111 @@ export default function PlanchetteBoard({
     return raw.trim().replace(/\s+/g, " ").toUpperCase();
   }
 
-  function setKeyActive(key: string, active: boolean) {
+  function clearAllKeyStates() {
+    emberTimersRef.current.forEach((timer) => globalThis.clearTimeout(timer));
+    emberTimersRef.current.clear();
+    nearKeysRef.current.clear();
+    keyElementsRef.current.forEach((el) => {
+      el.classList.remove("is-active", "is-ember", "is-near", "is-haunted");
+    });
+  }
+
+  function clearProximityKeys() {
+    nearKeysRef.current.forEach((key) => {
+      keyElementsRef.current.get(key)?.classList.remove("is-near");
+    });
+    nearKeysRef.current.clear();
+  }
+
+  function activateKeyStrike(key: string) {
     const el = keyElementsRef.current.get(key);
     if (!el) return;
-    el.classList.toggle("active", active);
+    const prevTimer = emberTimersRef.current.get(key);
+    if (prevTimer !== undefined) {
+      globalThis.clearTimeout(prevTimer);
+      emberTimersRef.current.delete(key);
+    }
+    el.classList.remove("is-ember", "is-haunted");
+    el.classList.add("is-active");
+  }
+
+  function coolKeyToEmber(key: string) {
+    const el = keyElementsRef.current.get(key);
+    if (!el) return;
+    el.classList.remove("is-active");
+    // Restart ember decay cleanly if this letter was already glowing
+    el.classList.remove("is-ember");
+    void el.getBoundingClientRect();
+    el.classList.add("is-ember");
+
+    const prevTimer = emberTimersRef.current.get(key);
+    if (prevTimer !== undefined) globalThis.clearTimeout(prevTimer);
+
+    const timer = globalThis.setTimeout(() => {
+      el.classList.remove("is-ember");
+      emberTimersRef.current.delete(key);
+    }, EMBER_LINGER_MS);
+    emberTimersRef.current.set(key, timer);
   }
 
   function setKeyHaunted(key: string, active: boolean) {
     const el = keyElementsRef.current.get(key);
     if (!el) return;
-    el.classList.toggle("haunted", active);
+    el.classList.toggle("is-haunted", active);
+  }
+
+  function updateProximityGlow(point: Vec2) {
+    const board = boardSizeRef.current;
+    if (!board.x || !board.y) return;
+    const radius = board.x * 0.088;
+    const radiusSq = radius * radius;
+    const centers = keyCentersRef.current;
+    const prevNear = nearKeysRef.current;
+    const nextNear = new Set<string>();
+
+    for (const [key, center] of centers.entries()) {
+      const dx = center.x - point.x;
+      const dy = center.y - point.y;
+      if (dx * dx + dy * dy <= radiusSq) {
+        nextNear.add(key);
+      }
+    }
+
+    for (const key of prevNear) {
+      if (!nextNear.has(key)) {
+        keyElementsRef.current.get(key)?.classList.remove("is-near");
+      }
+    }
+    for (const key of nextNear) {
+      if (!prevNear.has(key)) {
+        keyElementsRef.current.get(key)?.classList.add("is-near");
+      }
+    }
+    nearKeysRef.current = nextNear;
+  }
+
+  function setLanternVisibility(opacity: number) {
+    const board = boardRef.current;
+    if (!board) return;
+    board.style.setProperty("--lantern-opacity", opacity.toFixed(2));
   }
 
   function pulseWaitingLetter() {
-    const keys = RAW_COORDS.filter(({ key }) => key.length === 1);
+    const keys = BOARD_KEYS.filter(({ key }) => key.length === 1);
     const key = keys[Math.floor(Math.random() * keys.length)]?.key;
     if (!key) return;
     setKeyHaunted(key, true);
     globalThis.setTimeout(
       () => setKeyHaunted(key, false),
-      randomBetween(
-        420,
-        760,
-      ),
+      randomBetween(560, 1020),
     );
   }
 
   function pickHesitationTarget(targetKey: string, targetPoint: Vec2) {
     if (targetKey === "GOODBYE") return null;
+    const boardWidth = boardSizeRef.current.x || 900;
+    const minDist = boardWidth * 0.055;
+    const maxDist = boardWidth * 0.2;
     const candidates = Array.from(keyCentersRef.current.entries())
       .filter(([key]) => key !== targetKey && key.length === 1)
       .map(([key, point]) => ({
@@ -594,7 +728,7 @@ export default function PlanchetteBoard({
         point,
         distance: Math.hypot(point.x - targetPoint.x, point.y - targetPoint.y),
       }))
-      .filter(({ distance }) => distance > 42 && distance < 190);
+      .filter(({ distance }) => distance > minDist && distance < maxDist);
     if (!candidates.length) return null;
     return candidates[Math.floor(Math.random() * candidates.length)];
   }
@@ -607,7 +741,7 @@ export default function PlanchetteBoard({
     allowOvershoot = true,
   ) {
     const shouldOvershoot = allowOvershoot &&
-      Math.hypot(end.x - start.x, end.y - start.y) > 90 &&
+      Math.hypot(end.x - start.x, end.y - start.y) > 95 &&
       Math.random() < hauntRef.current.overshootChance;
 
     if (shouldOvershoot) {
@@ -616,18 +750,18 @@ export default function PlanchetteBoard({
         el,
         start,
         overshoot,
-        speed * randomBetween(0.9, 1.04),
-        randomBetween(0.12, 0.19),
+        speed * randomBetween(0.92, 1.04),
+        randomBetween(0.1, 0.16),
       );
       if (cancelledRef.current) return;
-      await delay(randomBetween(70, 150));
+      await delay(randomBetween(60, 120));
       if (cancelledRef.current) return;
       await movePlanchetteArc(
         el,
         overshoot,
         end,
-        speed * randomBetween(0.52, 0.66),
-        randomBetween(0.02, 0.07),
+        speed * randomBetween(0.56, 0.68),
+        randomBetween(0.02, 0.06),
       );
       return;
     }
@@ -637,7 +771,7 @@ export default function PlanchetteBoard({
       start,
       end,
       speed,
-      randomBetween(0.09, 0.17),
+      randomBetween(0.08, 0.15),
     );
   }
 
@@ -649,7 +783,7 @@ export default function PlanchetteBoard({
     arcStrength: number,
   ) {
     const distance = Math.hypot(end.x - start.x, end.y - start.y);
-    const duration = Math.max(560, (distance / Math.max(speed, 1)) * 1000);
+    const duration = Math.max(540, (distance / Math.max(speed, 1)) * 1000);
     const control = controlForArc(start, end, arcStrength);
     await rafTween(duration, (t) => {
       if (cancelledRef.current) return;
@@ -673,8 +807,8 @@ export default function PlanchetteBoard({
     const dy = end.y - start.y;
     const distance = Math.hypot(dx, dy);
     if (distance < 1) return { ...end };
-    const stretch = randomBetween(18, 42);
-    const sideSlip = randomBetween(-16, 16);
+    const stretch = randomBetween(14, 30);
+    const sideSlip = randomBetween(-12, 12);
     const nx = dx / distance;
     const ny = dy / distance;
     return constrainToBoard({
@@ -698,12 +832,26 @@ export default function PlanchetteBoard({
     const anchorX = width * PLANCHETTE_EYE_ANCHOR.x;
     const anchorY = height * PLANCHETTE_EYE_ANCHOR.y;
     const drift = performance.now();
-    const rotation = Math.sin(drift / 210) * 1.45 +
-      Math.sin(drift / 89) * 0.55;
-    const scale = 1 + Math.sin(drift / 320) * 0.008;
-    el.style.transform = `translate(${point.x - anchorX}px, ${
-      point.y - anchorY
+    const rotation = Math.sin(drift / 240) * 1.2 + Math.sin(drift / 97) * 0.42;
+    const scale = 1 + Math.sin(drift / 350) * 0.006;
+    el.style.transform = `translate(${(point.x - anchorX).toFixed(2)}px, ${
+      (point.y - anchorY).toFixed(2)
     }px) rotate(${rotation.toFixed(2)}deg) scale(${scale.toFixed(3)})`;
+
+    const board = boardRef.current;
+    const boardSize = boardSizeRef.current;
+    if (board && boardSize.x > 0 && boardSize.y > 0) {
+      board.style.setProperty(
+        "--lantern-x",
+        `${((point.x / boardSize.x) * 100).toFixed(2)}%`,
+      );
+      board.style.setProperty(
+        "--lantern-y",
+        `${((point.y / boardSize.y) * 100).toFixed(2)}%`,
+      );
+    }
+
+    updateProximityGlow(point);
     setCameraForPoint(point);
   }
 
@@ -792,6 +940,94 @@ export default function PlanchetteBoard({
       .matches ?? false;
   }
 
+  function startDustMotes(canvas: HTMLCanvasElement) {
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    let stopped = false;
+    let rafId = 0;
+
+    const motes: DustMote[] = [];
+    const MOTE_COUNT = 26;
+
+    const resize = () => {
+      const w = Math.max(320, Math.floor(globalThis.innerWidth / 2));
+      const h = Math.max(240, Math.floor(globalThis.innerHeight / 2));
+      if (canvas.width !== w || canvas.height !== h) {
+        canvas.width = w;
+        canvas.height = h;
+      }
+      if (motes.length === 0) {
+        for (let i = 0; i < MOTE_COUNT; i += 1) {
+          motes.push({
+            x: Math.random() * w,
+            y: Math.random() * h,
+            vx: randomBetween(-0.08, 0.14),
+            vy: randomBetween(-0.18, -0.04),
+            r: randomBetween(0.7, 2.1),
+            alpha: randomBetween(0.08, 0.28),
+            phase: Math.random() * Math.PI * 2,
+            speed: randomBetween(0.0005, 0.0014),
+          });
+        }
+      }
+    };
+
+    resize();
+    globalThis.addEventListener("resize", resize);
+
+    const tick = (now: number) => {
+      if (stopped) return;
+      const w = canvas.width;
+      const h = canvas.height;
+      ctx.clearRect(0, 0, w, h);
+
+      for (const mote of motes) {
+        mote.x += mote.vx + Math.sin(now * mote.speed + mote.phase) * 0.12;
+        mote.y += mote.vy;
+
+        if (mote.y < -8) {
+          mote.y = h + 8;
+          mote.x = Math.random() * w;
+        }
+        if (mote.x < -8) mote.x = w + 8;
+        if (mote.x > w + 8) mote.x = -8;
+
+        const twinkle = 0.55 +
+          0.45 * Math.sin(now * mote.speed * 1.9 + mote.phase);
+        const alpha = mote.alpha * twinkle;
+        const grad = ctx.createRadialGradient(
+          mote.x,
+          mote.y,
+          0,
+          mote.x,
+          mote.y,
+          mote.r * 2.4,
+        );
+        grad.addColorStop(0, `rgba(255, 232, 184, ${alpha.toFixed(3)})`);
+        grad.addColorStop(
+          0.5,
+          `rgba(255, 198, 128, ${(alpha * 0.45).toFixed(3)})`,
+        );
+        grad.addColorStop(1, "rgba(255, 198, 128, 0)");
+
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(mote.x, mote.y, mote.r * 2.4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      rafId = requestAnimationFrame(tick);
+    };
+
+    rafId = requestAnimationFrame(tick);
+
+    return () => {
+      stopped = true;
+      cancelAnimationFrame(rafId);
+      globalThis.removeEventListener("resize", resize);
+    };
+  }
+
   function startFilmGrain(canvas: HTMLCanvasElement, haunt: HauntProfile) {
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
@@ -801,11 +1037,11 @@ export default function PlanchetteBoard({
     const resize = () => {
       const width = Math.max(
         180,
-        Math.min(520, Math.floor(globalThis.innerWidth / 2.2)),
+        Math.min(460, Math.floor(globalThis.innerWidth / 2.4)),
       );
       const height = Math.max(
         140,
-        Math.min(360, Math.floor(globalThis.innerHeight / 2.2)),
+        Math.min(320, Math.floor(globalThis.innerHeight / 2.4)),
       );
       if (canvas.width !== width || canvas.height !== height) {
         canvas.width = width;
@@ -819,19 +1055,19 @@ export default function PlanchetteBoard({
       drawFilmGrainFrame(ctx, canvas.width, canvas.height);
       canvas.style.setProperty(
         "--grain-jitter-x",
-        `${(Math.random() * 10 - 5).toFixed(2)}px`,
+        `${(Math.random() * 6 - 3).toFixed(2)}px`,
       );
       canvas.style.setProperty(
         "--grain-jitter-y",
-        `${(Math.random() * 8 - 4).toFixed(2)}px`,
+        `${(Math.random() * 5 - 2.5).toFixed(2)}px`,
       );
       canvas.style.setProperty(
         "--grain-opacity",
-        (haunt.grainOpacity + Math.random() * 0.07).toFixed(3),
+        (haunt.grainOpacity + Math.random() * 0.05).toFixed(3),
       );
       canvas.style.setProperty(
         "--grain-contrast",
-        (haunt.grainContrast + Math.random() * 0.18).toFixed(3),
+        (haunt.grainContrast + Math.random() * 0.14).toFixed(3),
       );
     };
 
@@ -860,14 +1096,15 @@ export default function PlanchetteBoard({
   ) {
     const image = ctx.createImageData(width, height);
     const data = image.data;
-    const baseAlpha = 15 + Math.random() * 14;
+    const baseAlpha = 12 + Math.random() * 11;
 
     for (let i = 0; i < data.length; i += 4) {
       const value = Math.random() * 255;
-      const speck = Math.random() > 0.56 ? baseAlpha : baseAlpha * 0.42;
-      data[i] = value;
-      data[i + 1] = value;
-      data[i + 2] = value;
+      const speck = Math.random() > 0.56 ? baseAlpha : baseAlpha * 0.38;
+      // Warm candle-tinted grain instead of cold TV static
+      data[i] = Math.min(255, value * 1.04);
+      data[i + 1] = value * 0.96;
+      data[i + 2] = value * 0.84;
       data[i + 3] = speck;
     }
 
@@ -886,13 +1123,13 @@ export default function PlanchetteBoard({
     width: number,
     height: number,
   ) {
-    const count = 8 + Math.floor(Math.random() * 18);
+    const count = 6 + Math.floor(Math.random() * 12);
     for (let i = 0; i < count; i += 1) {
       const x = Math.random() * width;
       const y = Math.random() * height;
-      const radius = 0.4 + Math.random() * 1.7;
-      ctx.globalAlpha = 0.06 + Math.random() * 0.18;
-      ctx.fillStyle = Math.random() > 0.35 ? "#f8e6bd" : "#0b0710";
+      const radius = 0.4 + Math.random() * 1.4;
+      ctx.globalAlpha = 0.05 + Math.random() * 0.14;
+      ctx.fillStyle = Math.random() > 0.35 ? "#f8e3b8" : "#0b0710";
       ctx.beginPath();
       ctx.arc(x, y, radius, 0, Math.PI * 2);
       ctx.fill();
@@ -904,16 +1141,16 @@ export default function PlanchetteBoard({
     width: number,
     height: number,
   ) {
-    if (Math.random() > 0.68) return;
-    const count = 1 + Math.floor(Math.random() * 4);
+    if (Math.random() > 0.74) return;
+    const count = 1 + Math.floor(Math.random() * 3);
     for (let i = 0; i < count; i += 1) {
       const x = Math.random() * width;
-      const lean = Math.random() * 12 - 6;
-      ctx.globalAlpha = 0.05 + Math.random() * 0.15;
-      ctx.strokeStyle = Math.random() > 0.2 ? "#fff0c8" : "#1c1420";
-      ctx.lineWidth = 0.5 + Math.random() * 1.3;
+      const lean = Math.random() * 10 - 5;
+      ctx.globalAlpha = 0.04 + Math.random() * 0.11;
+      ctx.strokeStyle = Math.random() > 0.25 ? "#ffedc4" : "#1c1420";
+      ctx.lineWidth = 0.45 + Math.random() * 1.05;
       ctx.beginPath();
-      ctx.moveTo(x, Math.random() * height * 0.12);
+      ctx.moveTo(x, Math.random() * height * 0.14);
       ctx.lineTo(x + lean, height - Math.random() * height * 0.18);
       ctx.stroke();
     }
@@ -924,11 +1161,11 @@ export default function PlanchetteBoard({
     width: number,
     height: number,
   ) {
-    if (Math.random() > 0.48) return;
+    if (Math.random() > 0.56) return;
     const y = Math.random() * height;
-    const bandHeight = 2 + Math.random() * 10;
-    ctx.globalAlpha = 0.035 + Math.random() * 0.055;
-    ctx.fillStyle = Math.random() > 0.5 ? "#fff1cc" : "#160f1d";
+    const bandHeight = 2 + Math.random() * 8;
+    ctx.globalAlpha = 0.025 + Math.random() * 0.045;
+    ctx.fillStyle = Math.random() > 0.5 ? "#ffedc2" : "#160f1d";
     ctx.fillRect(0, y, width, bandHeight);
   }
 
@@ -1019,14 +1256,6 @@ export default function PlanchetteBoard({
     }
   }
 
-  async function waitForBoardImage() {
-    for (let attempts = 0; attempts < 40; attempts += 1) {
-      if (cancelledRef.current || boardReadyRef.current) return;
-      await delay(50);
-    }
-    boardReadyRef.current = true;
-  }
-
   function recomputeLayout() {
     const boardEl = boardRef.current;
     if (!boardEl) return;
@@ -1048,13 +1277,17 @@ export default function PlanchetteBoard({
       const width = planchette.offsetWidth || PLANCHETTE_SIZE;
       planchetteSizeRef.current = {
         x: width,
-        y: planchette.offsetHeight || Math.round(width * 2 / 3),
+        y: planchette.offsetHeight || Math.round((width * 2) / 3),
       };
     }
     const centers = new Map<string, Vec2>();
-    for (const { key, x, y } of RAW_COORDS) {
-      const el = keyElementsRef.current.get(key);
-      if (el) centers.set(key, { x: bounds.width * x, y: bounds.height * y });
+    for (const item of BOARD_KEYS) {
+      if (keyElementsRef.current.has(item.key)) {
+        centers.set(item.key, {
+          x: bounds.width * item.x,
+          y: bounds.height * item.y,
+        });
+      }
     }
     keyCentersRef.current = centers;
   }
@@ -1112,7 +1345,7 @@ export default function PlanchetteBoard({
         0.017,
         ctx.currentTime,
         0.035,
-        0.2,
+        0.24,
       );
     } catch {
       // Ignore audio error
@@ -1128,7 +1361,7 @@ export default function PlanchetteBoard({
         ctx,
         "triangle",
         (62 + Math.random() * 28) * shift,
-        0.034,
+        0.032,
         ctx.currentTime,
         0.01,
         0.18,
@@ -1144,8 +1377,8 @@ export default function PlanchetteBoard({
       if (!ctx) return;
       const now = ctx.currentTime;
       const shift = hauntRef.current.toneShift;
-      playTone(ctx, "sine", 164 * shift, 0.014, now, 0.06, 0.8);
-      playTone(ctx, "sine", 109 * shift, 0.016, now + 0.12, 0.08, 1.2);
+      playTone(ctx, "sine", 164 * shift, 0.014, now, 0.06, 0.85);
+      playTone(ctx, "sine", 109 * shift, 0.016, now + 0.12, 0.08, 1.3);
     } catch {
       // Ignore audio error
     }

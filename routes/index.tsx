@@ -8,16 +8,16 @@ import {
   getBoardThemeCount,
 } from "../utils/boardThemes.ts";
 import {
-  getOracleMessageAt,
-  getOracleMessageCount,
-} from "../utils/oracleMessages.ts";
+  generateOracleReading,
+  type OracleReading,
+} from "../utils/oracleEngine.ts";
 
 export const config: RouteConfig = {
   csp: true,
 };
 
 type HomeData = {
-  message: string;
+  reading: OracleReading;
   themeId: BoardThemeId;
 };
 
@@ -36,8 +36,11 @@ export const handler: Handlers<HomeData> = {
       : crypto.randomUUID();
     const readingDay = getReadingDay();
 
-    const [messageIndex, themeIndex] = await Promise.all([
-      getDailyIndex(deviceId, readingDay, "message", getOracleMessageCount()),
+    const seedOverride = url.searchParams.get("seed")?.trim();
+    const seedKey = seedOverride ? `preview:${seedOverride}` : deviceId;
+
+    const [reading, themeIndex] = await Promise.all([
+      generateOracleReading({ seedKey }),
       getDailyIndex(deviceId, readingDay, "board", getBoardThemeCount()),
     ]);
 
@@ -46,7 +49,7 @@ export const handler: Handlers<HomeData> = {
     const themeId = validOverride ?? getBoardThemeAt(themeIndex).id;
 
     const response = await ctx.render({
-      message: getOracleMessageAt(messageIndex),
+      reading,
       themeId,
     });
     const headers = new Headers(response.headers);
@@ -75,7 +78,7 @@ export const handler: Handlers<HomeData> = {
 };
 
 export default function Home({ data }: PageProps<HomeData>) {
-  const { message, themeId } = data;
+  const { reading, themeId } = data;
 
   return (
     <>
@@ -84,10 +87,10 @@ export default function Home({ data }: PageProps<HomeData>) {
       <main id="main-content" class="page-shell" aria-label="Ghost Note oracle">
         <h1 class="sr-only">Ghost Note</h1>
         <p class="sr-only">
-          A one-message spirit board. Summon the reading, then the final omen is
-          announced after the planchette finishes spelling.
+          A haunted spirit board oracle. Hold a question in silence, summon the
+          reading, and watch the planchette spell an answer.
         </p>
-        <PlanchetteBoard message={message} themeId={themeId} />
+        <PlanchetteBoard initialReading={reading} themeId={themeId} />
       </main>
     </>
   );

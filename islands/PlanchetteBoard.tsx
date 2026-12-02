@@ -7,17 +7,13 @@ import {
   getBoardThemeById,
 } from "../utils/boardThemes.ts";
 import { BOARD_KEYS } from "../utils/boardVectorData.ts";
+import type { HauntName, OracleReading } from "../utils/oracleEngine.ts";
 
 type Vec2 = { x: number; y: number };
-type TargetStep = {
-  key: string;
-  point: Vec2;
-  spaceBefore: boolean;
-  displayChar: string | null;
-};
 type SpelledToken = {
   id: number;
-  char: string;
+  text: string;
+  kind: "char" | "word" | "space" | "sep";
 };
 type DustMote = {
   x: number;
@@ -30,7 +26,7 @@ type DustMote = {
   speed: number;
 };
 type HauntProfile = {
-  name: "restless" | "heavy" | "shy" | "sharp";
+  name: HauntName;
   speedMultiplier: number;
   pauseMultiplier: number;
   driftMultiplier: number;
@@ -43,7 +39,7 @@ type HauntProfile = {
 };
 
 type Props = {
-  message: string;
+  initialReading: OracleReading;
   themeId?: BoardThemeId;
   startDelayMs?: number;
   pauseMs?: number;
@@ -59,8 +55,8 @@ const WORD_PAUSE_MS = 230;
 const FILM_GRAIN_MIN_FRAME_MS = 84;
 const FILM_GRAIN_FRAME_JITTER_MS = 90;
 
-const HAUNT_PROFILES: HauntProfile[] = [
-  {
+const HAUNT_PROFILES: Record<HauntName, HauntProfile> = {
+  restless: {
     name: "restless",
     speedMultiplier: 1.04,
     pauseMultiplier: 0.92,
@@ -72,47 +68,43 @@ const HAUNT_PROFILES: HauntProfile[] = [
     toneShift: 1.06,
     finalHoldMs: 1350,
   },
-  {
+  heavy: {
     name: "heavy",
     speedMultiplier: 0.82,
     pauseMultiplier: 1.2,
     driftMultiplier: 0.85,
     overshootChance: 0.22,
-    hesitationChance: 0.16,
+    hesitationChance: 0.14,
     grainOpacity: 0.2,
     grainContrast: 1.18,
     toneShift: 0.84,
-    finalHoldMs: 1800,
+    finalHoldMs: 1750,
   },
-  {
+  shy: {
     name: "shy",
     speedMultiplier: 0.9,
     pauseMultiplier: 1.12,
     driftMultiplier: 1,
     overshootChance: 0.18,
-    hesitationChance: 0.18,
+    hesitationChance: 0.16,
     grainOpacity: 0.19,
     grainContrast: 1.14,
     toneShift: 0.94,
-    finalHoldMs: 1600,
+    finalHoldMs: 1550,
   },
-  {
+  sharp: {
     name: "sharp",
-    speedMultiplier: 0.98,
-    pauseMultiplier: 0.98,
-    driftMultiplier: 1.05,
-    overshootChance: 0.28,
-    hesitationChance: 0.12,
+    speedMultiplier: 1.0,
+    pauseMultiplier: 0.96,
+    driftMultiplier: 1.0,
+    overshootChance: 0.26,
+    hesitationChance: 0.1,
     grainOpacity: 0.22,
     grainContrast: 1.26,
     toneShift: 1.14,
-    finalHoldMs: 1400,
+    finalHoldMs: 1350,
   },
-];
-
-function createHauntProfile() {
-  return HAUNT_PROFILES[Math.floor(Math.random() * HAUNT_PROFILES.length)];
-}
+};
 
 function buildThemeCssVars(theme: BoardTheme): JSX.CSSProperties {
   return {
@@ -138,9 +130,9 @@ function buildThemeCssVars(theme: BoardTheme): JSX.CSSProperties {
 }
 
 export default function PlanchetteBoard({
-  message,
+  initialReading,
   themeId = "charcoal",
-  startDelayMs = 680,
+  startDelayMs = 640,
   pauseMs = 520,
   speedPxPerSec = 290,
 }: Props) {
@@ -152,7 +144,9 @@ export default function PlanchetteBoard({
   const filmCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const dustCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const backgroundAudioRef = useRef<HTMLAudioElement | null>(null);
-  const hauntRef = useRef(createHauntProfile());
+  const hauntRef = useRef<HauntProfile>(
+    HAUNT_PROFILES[initialReading.haunt] ?? HAUNT_PROFILES.heavy,
+  );
   const keyElementsRef = useRef(new Map<string, SVGGElement>());
   const emberTimersRef = useRef(
     new Map<string, ReturnType<typeof setTimeout>>(),
@@ -171,10 +165,12 @@ export default function PlanchetteBoard({
   const cancelledRef = useRef(false);
   const tokenCounterRef = useRef(0);
 
+  const [reading, setReading] = useState<OracleReading>(initialReading);
   const [phase, setPhase] = useState<"summoning" | "spelling" | "complete">(
     "summoning",
   );
   const [boardReady, setBoardReady] = useState(false);
+  const [drawingAnother, setDrawingAnother] = useState(false);
   const [spelledTokens, setSpelledTokens] = useState<SpelledToken[]>([]);
 
   const handleRegisterKey = useCallback(
@@ -213,7 +209,7 @@ export default function PlanchetteBoard({
   useEffect(() => {
     const canvas = filmCanvasRef.current;
     if (!canvas || shouldReduceMotion()) return;
-    return startFilmGrain(canvas, hauntRef.current);
+    return startFilmGrain(canvas, hauntRef);
   }, []);
 
   useEffect(() => {
@@ -223,16 +219,16 @@ export default function PlanchetteBoard({
   }, []);
 
   useEffect(() => {
-    cancelledRef.current = false;
-    setPhase("summoning");
-    setSpelledTokens([]);
+    hauntRef.current = HAUNT_PROFILES[reading.haunt] ?? HAUNT_PROFILES.heavy;
+  }, [reading]);
 
+  useEffect(() => {
     return () => {
       cancelledRef.current = true;
       clearAllKeyStates();
       backgroundAudioRef.current?.pause();
     };
-  }, [message]);
+  }, []);
 
   useEffect(() => {
     if (phase !== "summoning" || shouldReduceMotion()) return;
@@ -276,10 +272,34 @@ export default function PlanchetteBoard({
     } catch {
       // Web Audio fails gracefully
     }
-    beginReading();
+    beginReading(reading);
   }
 
-  function beginReading() {
+  async function handleAskAnother() {
+    if (drawingAnother || runningRef.current) return;
+    setDrawingAnother(true);
+    try {
+      const res = await fetch("/api/draw", {
+        headers: { Accept: "application/json" },
+        cache: "no-store",
+      });
+      if (!res.ok) throw new Error(`Draw failed: ${res.status}`);
+      const payload = await res.json() as { reading?: OracleReading };
+      if (!payload.reading) throw new Error("Empty reading");
+      clearAllKeyStates();
+      setSpelledTokens([]);
+      tokenCounterRef.current = 0;
+      setReading(payload.reading);
+      setPhase("summoning");
+    } catch {
+      // Fallback: reload home if network drops
+      globalThis.location.href = "/";
+    } finally {
+      setDrawingAnother(false);
+    }
+  }
+
+  function beginReading(activeReading: OracleReading) {
     if (runningRef.current) return;
     setPhase("spelling");
     runningRef.current = true;
@@ -295,7 +315,7 @@ export default function PlanchetteBoard({
           setCameraOffset({ x: 0, y: 0 });
           await delay(250);
         } else {
-          await animateMessage(message);
+          await animateReading(activeReading);
         }
         if (!cancelledRef.current) setPhase("complete");
       } finally {
@@ -304,13 +324,14 @@ export default function PlanchetteBoard({
     })();
   }
 
-  async function animateMessage(rawMessage: string) {
+  async function animateReading(activeReading: OracleReading) {
     const planchette = planchetteRef.current;
     const board = boardRef.current;
     if (!planchette || !board) return;
     recomputeLayout();
-    const targets = buildTargets(sanitizeMessage(rawMessage));
-    if (!targets.length) return;
+    const centers = keyCentersRef.current;
+    if (!activeReading.steps.length || !centers.size) return;
+
     const boardSize = boardSizeRef.current;
     const planchetteHeight = planchetteSizeRef.current.y || PLANCHETTE_SIZE;
     const margin = planchetteHeight * 0.18;
@@ -322,34 +343,69 @@ export default function PlanchetteBoard({
       x: boardSize.x * 0.18,
       y: Math.min(boardSize.y - margin * 0.6, boardSize.y * 0.86),
     };
-    const haunt = hauntRef.current;
+
+    const haunt = HAUNT_PROFILES[activeReading.haunt] ?? HAUNT_PROFILES.heavy;
+    hauntRef.current = haunt;
     const readingSpeed = speedPxPerSec * haunt.speedMultiplier;
     const readingPause = pauseMs * haunt.pauseMultiplier;
 
     setPlanchettePosition(planchette, start);
     setLanternVisibility(1);
-    await fade(planchette, 0, 1, 680);
+    await fade(planchette, 0, 1, 660);
     if (cancelledRef.current) return;
 
     let cursor = { ...start };
     let lastKey: string | null = null;
+    let lastWasWholeWord = false;
 
-    for (const target of targets) {
+    for (const step of activeReading.steps) {
       if (cancelledRef.current) return;
-      const { key, point, spaceBefore, displayChar } = target;
 
-      if (spaceBefore) {
+      if (step.kind === "pause") {
+        await delay(step.ms * haunt.pauseMultiplier);
+        continue;
+      }
+
+      if (step.kind === "fakeout") {
+        const fakePoint = centers.get(step.key);
+        if (!fakePoint) continue;
+        const fakeLanding = driftLanding(fakePoint, LANDING_DRIFT_PX * 1.6);
+        await movePlanchetteWithSpring(
+          planchette,
+          cursor,
+          fakeLanding,
+          readingSpeed * 0.84,
+          false,
+        );
+        if (cancelledRef.current) return;
+        setKeyHaunted(step.key, true);
+        softKnock();
+        await delay(360 * haunt.pauseMultiplier);
+        if (cancelledRef.current) return;
+        softKnock();
+        await delay(180 * haunt.pauseMultiplier);
+        if (cancelledRef.current) return;
+        setKeyHaunted(step.key, false);
+        cursor = fakeLanding;
+        lastKey = null;
+        continue;
+      }
+
+      const point = centers.get(step.key);
+      if (!point) continue;
+
+      if (step.spaceBefore) {
         await delay(WORD_PAUSE_MS * haunt.pauseMultiplier);
         if (cancelledRef.current) return;
       }
 
+      const isWholeWord = step.key === "YES" || step.key === "NO";
       const landing = driftLanding(
         point,
-        (key === "GOODBYE" ? GOODBYE_DRIFT_PX : LANDING_DRIFT_PX) *
-          haunt.driftMultiplier,
+        LANDING_DRIFT_PX * haunt.driftMultiplier,
       );
 
-      if (key === lastKey) {
+      if (step.key === lastKey) {
         const liftPoint = {
           x: cursor.x + randomBetween(-14, 14),
           y: cursor.y - randomBetween(42, 66),
@@ -372,62 +428,97 @@ export default function PlanchetteBoard({
           false,
         );
       } else {
-        const falseTarget = pickHesitationTarget(key, point);
-        if (falseTarget && Math.random() < haunt.hesitationChance) {
-          const falseLanding = driftLanding(
-            falseTarget.point,
-            LANDING_DRIFT_PX * 1.4,
-          );
-          await movePlanchetteWithSpring(
-            planchette,
-            cursor,
-            falseLanding,
-            readingSpeed * 0.72,
-            false,
-          );
-          if (cancelledRef.current) return;
-          setKeyHaunted(falseTarget.key, true);
-          softKnock();
-          await delay(randomBetween(160, 270) * haunt.pauseMultiplier);
-          if (cancelledRef.current) return;
-          setKeyHaunted(falseTarget.key, false);
-          cursor = falseLanding;
+        // Keep YES/NO strikes decisive; allow subtle eerie hesitations on letters
+        if (!isWholeWord) {
+          const falseTarget = pickHesitationTarget(step.key, point);
+          if (falseTarget && Math.random() < haunt.hesitationChance) {
+            const falseLanding = driftLanding(
+              falseTarget.point,
+              LANDING_DRIFT_PX * 1.4,
+            );
+            await movePlanchetteWithSpring(
+              planchette,
+              cursor,
+              falseLanding,
+              readingSpeed * 0.72,
+              false,
+            );
+            if (cancelledRef.current) return;
+            setKeyHaunted(falseTarget.key, true);
+            softKnock();
+            await delay(randomBetween(160, 270) * haunt.pauseMultiplier);
+            if (cancelledRef.current) return;
+            setKeyHaunted(falseTarget.key, false);
+            cursor = falseLanding;
+          }
         }
         if (cancelledRef.current) return;
         await movePlanchetteWithSpring(
           planchette,
           cursor,
           landing,
-          readingSpeed,
+          isWholeWord ? readingSpeed * 0.88 : readingSpeed,
+          !isWholeWord,
         );
       }
 
       if (cancelledRef.current) return;
 
-      // Strike the letter: crisp separation glow + whisper transcript reveal
-      activateKeyStrike(key);
-      if (displayChar !== null) {
-        appendSpelledChars(spaceBefore ? ` ${displayChar}` : displayChar);
-      }
-      if (key === "GOODBYE") {
-        goodbyeTone();
+      activateKeyStrike(step.key);
+      appendWhisperToken(step.display, {
+        spaceBefore: Boolean(step.spaceBefore),
+        isWholeWord,
+        afterWholeWord: lastWasWholeWord,
+      });
+
+      if (isWholeWord) {
+        answerTone(step.key as "YES" | "NO");
       } else {
         softBlip();
       }
 
-      const holdMs = key === "GOODBYE"
-        ? haunt.finalHoldMs
-        : readingPause + randomBetween(-45, 110);
+      const holdMs = step.holdMs ?? (readingPause + randomBetween(-45, 110));
       await delay(holdMs);
       if (cancelledRef.current) return;
 
-      // Transition from active blaze into a lingering smoldering ember trail
-      coolKeyToEmber(key);
+      coolKeyToEmber(step.key);
       cursor = landing;
-      lastKey = key;
+      lastKey = step.key;
+      lastWasWholeWord = isWholeWord;
     }
 
-    await delay(280);
+    // Signal decay: spirit loses grip mid-word and shivers toward GOODBYE
+    if (activeReading.signalDecay) {
+      softKnock();
+      appendEllipsisToken();
+      await delay(340);
+      if (cancelledRef.current) return;
+    }
+
+    // Final strike on GOODBYE
+    const goodbyePoint = centers.get("GOODBYE");
+    if (goodbyePoint) {
+      const goodbyeLanding = driftLanding(
+        goodbyePoint,
+        GOODBYE_DRIFT_PX * haunt.driftMultiplier,
+      );
+      await movePlanchetteWithSpring(
+        planchette,
+        cursor,
+        goodbyeLanding,
+        activeReading.signalDecay ? readingSpeed * 0.56 : readingSpeed * 0.86,
+        false,
+      );
+      if (cancelledRef.current) return;
+      activateKeyStrike("GOODBYE");
+      goodbyeTone();
+      await delay(haunt.finalHoldMs);
+      if (cancelledRef.current) return;
+      coolKeyToEmber("GOODBYE");
+      cursor = goodbyeLanding;
+    }
+
+    await delay(260);
     if (cancelledRef.current) return;
 
     await movePlanchetteWithSpring(
@@ -448,50 +539,51 @@ export default function PlanchetteBoard({
     await settleCamera();
   }
 
-  function appendSpelledChars(chars: string) {
+  function appendWhisperToken(
+    text: string,
+    opts: {
+      spaceBefore: boolean;
+      isWholeWord: boolean;
+      afterWholeWord: boolean;
+    },
+  ) {
     setSpelledTokens((prev) => {
       const additions: SpelledToken[] = [];
-      for (const ch of chars) {
-        tokenCounterRef.current += 1;
-        additions.push({ id: tokenCounterRef.current, char: ch });
+      if (prev.length > 0 && opts.spaceBefore) {
+        if (opts.afterWholeWord) {
+          tokenCounterRef.current += 1;
+          additions.push({
+            id: tokenCounterRef.current,
+            text: "—",
+            kind: "sep",
+          });
+        } else {
+          tokenCounterRef.current += 1;
+          additions.push({
+            id: tokenCounterRef.current,
+            text: "\u00A0",
+            kind: "space",
+          });
+        }
       }
+      tokenCounterRef.current += 1;
+      additions.push({
+        id: tokenCounterRef.current,
+        text,
+        kind: opts.isWholeWord ? "word" : "char",
+      });
       return [...prev, ...additions];
     });
   }
 
-  function buildTargets(spelledMessage: string): TargetStep[] {
-    const centers = keyCentersRef.current;
-    const results: TargetStep[] = [];
-    let pendingSpace = false;
-
-    for (const char of spelledMessage) {
-      if (char === " ") {
-        if (results.length > 0) pendingSpace = true;
-        continue;
-      }
-      const key = normalizeToKey(char);
-      if (!key) continue;
-      const point = centers.get(key);
-      if (!point) continue;
-      results.push({
-        key,
-        point,
-        spaceBefore: pendingSpace,
-        displayChar: char,
-      });
-      pendingSpace = false;
-    }
-
-    const goodbye = centers.get("GOODBYE");
-    if (results.length && goodbye) {
-      results.push({
-        key: "GOODBYE",
-        point: goodbye,
-        spaceBefore: false,
-        displayChar: null,
-      });
-    }
-    return results;
+  function appendEllipsisToken() {
+    setSpelledTokens((prev) => {
+      tokenCounterRef.current += 1;
+      return [
+        ...prev,
+        { id: tokenCounterRef.current, text: "...", kind: "word" },
+      ];
+    });
   }
 
   return (
@@ -548,9 +640,15 @@ export default function PlanchetteBoard({
             {spelledTokens.map((token) => (
               <span
                 key={token.id}
-                class={token.char === " " ? "whisper-space" : "whisper-char"}
+                class={token.kind === "space"
+                  ? "whisper-space"
+                  : token.kind === "sep"
+                  ? "whisper-sep"
+                  : token.kind === "word"
+                  ? "whisper-word"
+                  : "whisper-char"}
               >
-                {token.char === " " ? "\u00A0" : token.char}
+                {token.text}
               </span>
             ))}
           </span>
@@ -566,7 +664,7 @@ export default function PlanchetteBoard({
         {phase === "complete"
           ? (
             <>
-              The board says <span>{message}</span>.
+              The board says <span>{reading.displayText}</span>
             </>
           )
           : phase === "spelling"
@@ -578,6 +676,7 @@ export default function PlanchetteBoard({
 
       {phase === "summoning" && (
         <div class="summon-actions">
+          <p class="ritual-prompt" aria-hidden="true">Ask in silence.</p>
           <button
             class="oracle-action summon-action"
             type="button"
@@ -595,26 +694,22 @@ export default function PlanchetteBoard({
           <a
             class="oracle-action"
             href="/"
-            aria-label="Return for another omen tomorrow"
+            aria-label="Return for another daily omen tomorrow"
           >
             Ask Tomorrow
           </a>
+          <button
+            type="button"
+            class="ask-another-link"
+            disabled={drawingAnother}
+            onClick={handleAskAnother}
+          >
+            {drawingAnother ? "Listening..." : "Ask Another"}
+          </button>
         </div>
       )}
     </section>
   );
-
-  function normalizeToKey(input: string): string | null {
-    const upper = input.toUpperCase();
-    if (/^[A-Z0-9]$/.test(upper)) return upper;
-    if (upper === "?" || upper === "¿") return "YES";
-    if (upper === "!" || upper === "¡") return "NO";
-    return null;
-  }
-
-  function sanitizeMessage(raw: string): string {
-    return raw.trim().replace(/\s+/g, " ").toUpperCase();
-  }
 
   function clearAllKeyStates() {
     emberTimersRef.current.forEach((timer) => globalThis.clearTimeout(timer));
@@ -648,7 +743,6 @@ export default function PlanchetteBoard({
     const el = keyElementsRef.current.get(key);
     if (!el) return;
     el.classList.remove("is-active");
-    // Restart ember decay cleanly if this letter was already glowing
     el.classList.remove("is-ember");
     void el.getBoundingClientRect();
     el.classList.add("is-ember");
@@ -1028,7 +1122,10 @@ export default function PlanchetteBoard({
     };
   }
 
-  function startFilmGrain(canvas: HTMLCanvasElement, haunt: HauntProfile) {
+  function startFilmGrain(
+    canvas: HTMLCanvasElement,
+    profileRef: { current: HauntProfile },
+  ) {
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
     let stopped = false;
@@ -1051,6 +1148,7 @@ export default function PlanchetteBoard({
 
     const render = () => {
       if (stopped) return;
+      const haunt = profileRef.current;
       resize();
       drawFilmGrainFrame(ctx, canvas.width, canvas.height);
       canvas.style.setProperty(
@@ -1101,7 +1199,6 @@ export default function PlanchetteBoard({
     for (let i = 0; i < data.length; i += 4) {
       const value = Math.random() * 255;
       const speck = Math.random() > 0.56 ? baseAlpha : baseAlpha * 0.38;
-      // Warm candle-tinted grain instead of cold TV static
       data[i] = Math.min(255, value * 1.04);
       data[i + 1] = value * 0.96;
       data[i + 2] = value * 0.84;
@@ -1297,8 +1394,10 @@ export default function PlanchetteBoard({
       const audio = backgroundAudioRef.current;
       if (!audio) return;
       audio.volume = 0.28;
-      const playPromise = audio.play();
-      if (playPromise) playPromise.catch(() => {});
+      if (audio.paused) {
+        const playPromise = audio.play();
+        if (playPromise) playPromise.catch(() => {});
+      }
     } catch {
       // Ignore background audio failures
     }
@@ -1328,6 +1427,26 @@ export default function PlanchetteBoard({
       const shift = hauntRef.current.toneShift;
       playTone(ctx, "sine", 88 * shift, 0.024, now, 0.08, 1.1);
       playTone(ctx, "triangle", 132 * shift, 0.012, now + 0.18, 0.12, 0.95);
+    } catch {
+      // Ignore audio error
+    }
+  }
+
+  function answerTone(verdict: "YES" | "NO") {
+    try {
+      const ctx = getSpiritAudioContext();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+      const shift = hauntRef.current.toneShift;
+      if (verdict === "YES") {
+        // Warm rising fifth
+        playTone(ctx, "sine", 196 * shift, 0.022, now, 0.05, 0.65);
+        playTone(ctx, "triangle", 294 * shift, 0.012, now + 0.06, 0.08, 0.72);
+      } else {
+        // Low ominous minor drop
+        playTone(ctx, "triangle", 138 * shift, 0.024, now, 0.04, 0.72);
+        playTone(ctx, "sine", 104 * shift, 0.018, now + 0.07, 0.07, 0.85);
+      }
     } catch {
       // Ignore audio error
     }

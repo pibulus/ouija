@@ -1,5 +1,5 @@
 import { type PageProps } from "$fresh/server.ts";
-import { NONE, SELF, UNSAFE_INLINE, useCSP } from "$fresh/runtime.ts";
+import { asset, NONE, SELF, UNSAFE_INLINE, useCSP } from "$fresh/runtime.ts";
 
 const SITE_URL = "https://ghostnote.rip";
 const SITE_NAME = "Ghost Note";
@@ -100,7 +100,7 @@ export default function App({ Component }: PageProps) {
         <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
         <link rel="manifest" href="/site.webmanifest" />
         <link rel="preload" href="/planchette.png" as="image" />
-        <link rel="stylesheet" href="/styles.css" />
+        <link rel="stylesheet" href={asset("/styles.css")} />
         <script type="application/ld+json">
           {JSON.stringify(structuredData)}
         </script>

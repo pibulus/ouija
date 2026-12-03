@@ -136,7 +136,7 @@ const IMPLICIT_YES_EN = [
   "THE COIN FALLS TRUE",
   "IT ALREADY BEGAN",
   "WORTH THE COST",
-  "ALL SIGNS AGREE",
+  "THE SIGN HOLDS",
   "THE LADDER HOLDS",
   "YOUR TURN",
   "SAY IT TONIGHT",
@@ -233,8 +233,8 @@ const HAZY_EN = [
   "TAKE THE LONG WAY",
   "THE GATE IS SHY",
   "THE ROAD BENDS",
-  "THE VEIL IS THIN",
-  "GUARD THE FLAME",
+  "NOT IN THIS LIGHT",
+  "WAIT FOR NIGHT",
 ] as const;
 
 const HAZY_ES = [
@@ -245,51 +245,30 @@ const HAZY_ES = [
   "CANTA MAS BAJO",
 ] as const;
 
-// Combinatorial micro-grammar banks (semantically curated so every combo lands)
-const GRAMMAR_OBJECTS_YES = [
-  "DOOR",
-  "PATH",
-  "LATCH",
-  "BRIDGE",
-  "THREAD",
-  "COIN",
-  "FLAME",
-  "SIGN",
-  "BELL",
-  "KEY",
-] as const;
+// Curated object-state pairs (every combination reads cleanly, zero Mad-Libs)
+const GRAMMAR_YES_PAIRS: readonly (readonly [string, readonly string[]])[] = [
+  ["DOOR", ["OPENS", "WAITS", "IS WARM"]],
+  ["PATH", ["IS CLEAR", "OPENS", "HOLDS"]],
+  ["LATCH", ["GIVES", "IS WARM", "HUMS"]],
+  ["BRIDGE", ["HOLDS", "IS CLEAR"]],
+  ["THREAD", ["HOLDS", "HUMS"]],
+  ["COIN", ["IS WARM", "AGREES"]],
+  ["FLAME", ["HOLDS", "IS CLEAR", "WAITS"]],
+  ["BELL", ["HUMS", "AGREES"]],
+  ["KEY", ["IS WARM", "WAITS"]],
+];
 
-const GRAMMAR_STATES_YES = [
-  "HOLDS",
-  "OPENS",
-  "HUMS",
-  "IS WARM",
-  "IS CLEAR",
-  "AGREES",
-  "WAITS",
-] as const;
-
-const GRAMMAR_OBJECTS_NO = [
-  "DOOR",
-  "WATER",
-  "DEAL",
-  "BRIDGE",
-  "ROOM",
-  "LATCH",
-  "TRAIL",
-  "LOCK",
-  "KEY",
-] as const;
-
-const GRAMMAR_STATES_NO = [
-  "IS COLD",
-  "IS SHUT",
-  "IS TIRED",
-  "SLIPS",
-  "WAITS",
-  "REFUSES",
-  "IS EMPTY",
-] as const;
+const GRAMMAR_NO_PAIRS: readonly (readonly [string, readonly string[]])[] = [
+  ["DOOR", ["IS SHUT", "IS COLD", "REFUSES"]],
+  ["WATER", ["IS COLD", "IS EMPTY"]],
+  ["BRIDGE", ["IS COLD", "SLIPS", "REFUSES"]],
+  ["ROOM", ["IS EMPTY", "IS COLD", "WAITS"]],
+  ["LATCH", ["IS COLD", "REFUSES", "IS SHUT"]],
+  ["TRAIL", ["IS COLD", "SLIPS"]],
+  ["LOCK", ["IS SHUT", "REFUSES", "IS COLD"]],
+  ["KEY", ["IS COLD", "SLIPS"]],
+  ["HOUSE", ["IS TIRED", "REFUSES", "IS SHUT"]],
+];
 
 const TIMING_HOURS = ["3", "4", "6", "7", "9", "11", "12"] as const;
 const TIMING_DAYS = ["2", "3", "4", "5", "7", "9"] as const;
@@ -322,32 +301,31 @@ const SIDEWAYS_WEIRD_ES = [
   "NI UNO NI OTRO",
 ] as const;
 
-// Signal-decay stems (the spirit starts answering clearly, then fades out)
+// Signal-decay stems (the spirit starts answering clearly, then fades mid-word)
 const DECAY_STEMS = [
-  "DO NOT OP",
-  "WAIT FO",
-  "YES IF YO",
-  "NO BEFO",
-  "CHECK TH",
-  "TELL HE",
+  "DO NOT OPE",
+  "WAIT FOR T",
+  "YES IF YOU",
+  "NO BEFORE",
+  "CHECK THE",
+  "TELL HER N",
   "NOT THE FI",
-  "LOOK UNDE",
-  "ASK BEFO",
-  "STAY AW",
+  "LOOK UNDER",
+  "ASK BEFORE",
+  "STAY AWAY",
 ] as const;
 
-// Hand-tuned EVP / spirit name syllables (ancient, uncanny, pronounceable)
+// Hand-tuned EVP / spirit name syllables (ancient, pronounceable, never clipped)
 const EVP_ONSET = ["V", "K", "M", "Z", "S", "N", "T", "R", "L", "H"] as const;
 const EVP_VOWEL = ["A", "E", "O", "U", "I"] as const;
-const EVP_MID = ["R", "L", "N", "TH", "SH", "V", "Z", "K", "M"] as const;
-const EVP_END = ["A", "EN", "OR", "U", "EL", "IS", "ON", ""] as const;
+const EVP_MID = ["R", "L", "N", "V", "Z", "K", "M"] as const;
+const EVP_END = ["A", "EN", "OR", "U", "EL", "IS", "ON"] as const;
 
 function makeSpiritName(rng: SeededRng): string {
-  const name = rng.pick(EVP_ONSET) +
+  return rng.pick(EVP_ONSET) +
     rng.pick(EVP_VOWEL) +
     rng.pick(EVP_MID) +
     rng.pick(EVP_END);
-  return name.slice(0, 5);
 }
 
 // ══════════════════════════════════════════════════════════
@@ -408,7 +386,7 @@ function buildDirectAnswer(
   steps.push(...tailSteps);
 
   return {
-    displayText: `${answerKey} — ${qualifier}`,
+    displayText: `${answerKey} · ${qualifier}`,
     steps,
   };
 }
@@ -451,9 +429,8 @@ function generateAffirmative(
 
   // 18%: Combinatorial affirmative grammar
   if (roll < 0.76) {
-    const text = `THE ${rng.pick(GRAMMAR_OBJECTS_YES)} ${
-      rng.pick(GRAMMAR_STATES_YES)
-    }`;
+    const [obj, states] = rng.pick(GRAMMAR_YES_PAIRS);
+    const text = `THE ${obj} ${rng.pick(states)}`;
     return {
       displayText: text,
       steps: textToSteps(text),
@@ -510,9 +487,8 @@ function generateNegative(
 
   // 16%: Combinatorial negative grammar
   if (roll < 0.76) {
-    const text = `THE ${rng.pick(GRAMMAR_OBJECTS_NO)} ${
-      rng.pick(GRAMMAR_STATES_NO)
-    }`;
+    const [obj, states] = rng.pick(GRAMMAR_NO_PAIRS);
+    const text = `THE ${obj} ${rng.pick(states)}`;
     return {
       displayText: text,
       steps: textToSteps(text),
@@ -544,13 +520,14 @@ function generateHazy(
 
   // 40%: Digit-powered Magic 8-Ball timing / condition (uses 0–9!)
   if (roll < 0.4) {
+    const chanceCount = rng.pick(["1", "2", "3"]);
     const templates = [
       `ASK AT ${rng.pick(TIMING_HOURS)}`,
       `WAIT ${rng.pick(TIMING_DAYS)} DAYS`,
       `COUNT TO ${rng.pick(TIMING_STEPS)}`,
       `${rng.pick(TIMING_STEPS)} SIGNS FIRST`,
       `TRY IN ${rng.pick(TIMING_DAYS)} NIGHTS`,
-      `ONLY ${rng.pick(["1", "2", "3"])} CHANCE`,
+      `ONLY ${chanceCount} ${chanceCount === "1" ? "CHANCE" : "CHANCES"}`,
     ];
     const text = rng.pick(templates);
     return {
@@ -587,7 +564,7 @@ function generateWeird(
     const finalAnswer: "YES" | "NO" = rng.chance(0.45) ? "YES" : "NO";
     const qualifier = rng.chance(0.55)
       ? (finalAnswer === "YES"
-        ? rng.pick(["WAIT", "BARELY", "AT A COST", "IF YOU DARE"])
+        ? rng.pick(["WAIT", "BARELY", "AT A COST", "ONCE ONLY"])
         : rng.pick(["NOT YET", "TURN BACK", "WRONG DOOR", "TOO SOON"]))
       : undefined;
     const built = buildDirectAnswer(finalAnswer, qualifier, true);
@@ -604,6 +581,8 @@ function generateWeird(
     const d1 = rng.int(1, 9);
     const d2 = rng.int(0, 9);
     const d3 = rng.int(0, 9);
+    const times = rng.pick(["3", "7", "9"]);
+    const days = rng.pick(TIMING_DAYS);
     const variants: { displayText: string; steps: OracleStep[] }[] = [
       {
         displayText: `ROOM ${d1}${d2}${d3}`,
@@ -614,9 +593,9 @@ function generateWeird(
         steps: textToSteps(`${d1} ${d2} ${d1} WAIT`),
       },
       {
-        displayText: `${rng.pick(["3", "7", "9"])} TIMES NO`,
+        displayText: `${times} TIMES NO`,
         steps: [
-          ...textToSteps(`${rng.pick(["3", "7", "9"])} TIMES`),
+          ...textToSteps(`${times} TIMES`),
           { kind: "pause", ms: 200 },
           {
             kind: "key",
@@ -628,9 +607,9 @@ function generateWeird(
         ],
       },
       {
-        displayText: `${rng.pick(TIMING_DAYS)} DAYS THEN YES`,
+        displayText: `${days} DAYS THEN YES`,
         steps: [
-          ...textToSteps(`${rng.pick(TIMING_DAYS)} DAYS THEN`),
+          ...textToSteps(`${days} DAYS THEN`),
           { kind: "pause", ms: 200 },
           {
             kind: "key",

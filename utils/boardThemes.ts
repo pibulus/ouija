@@ -62,8 +62,7 @@ export const BOARD_THEMES: BoardTheme[] = [
     candleHalo: "rgba(255, 166, 68, 0.58)",
     lanternGlow: "rgba(255, 214, 138, 0.22)",
     borderRim: "rgba(247, 226, 188, 0.16)",
-    planchetteFilter:
-      "drop-shadow(0 20px 36px rgba(0, 0, 0, 0.72)) drop-shadow(0 0 18px rgba(255, 198, 118, 0.14))",
+    planchetteFilter: "drop-shadow(0 16px 24px rgba(0, 0, 0, 0.76))",
   },
   {
     id: "parchment",
@@ -83,16 +82,15 @@ export const BOARD_THEMES: BoardTheme[] = [
     activeInk: "#fff2c6",
     activeGlowInner: "rgba(255, 206, 108, 1)",
     activeGlowOuter: "rgba(255, 118, 36, 0.85)",
-    emberInk: "#f0b965",
-    emberGlow: "rgba(242, 136, 44, 0.72)",
+    emberInk: "#5e2409",
+    emberGlow: "rgba(242, 136, 44, 0.68)",
     hauntedInk: "#5e3618",
     hauntedGlow: "rgba(255, 196, 106, 0.5)",
     candleCore: "#fff1b8",
     candleHalo: "rgba(255, 174, 68, 0.65)",
     lanternGlow: "rgba(255, 224, 154, 0.28)",
     borderRim: "rgba(255, 222, 166, 0.22)",
-    planchetteFilter:
-      "drop-shadow(0 20px 34px rgba(18, 9, 4, 0.78)) drop-shadow(0 0 16px rgba(255, 196, 112, 0.16))",
+    planchetteFilter: "drop-shadow(0 16px 24px rgba(18, 9, 4, 0.8))",
   },
   {
     id: "riso",
@@ -120,8 +118,7 @@ export const BOARD_THEMES: BoardTheme[] = [
     candleHalo: "rgba(255, 148, 108, 0.62)",
     lanternGlow: "rgba(255, 222, 178, 0.26)",
     borderRim: "rgba(255, 226, 214, 0.22)",
-    planchetteFilter:
-      "drop-shadow(0 20px 34px rgba(24, 10, 22, 0.72)) drop-shadow(0 0 18px rgba(255, 178, 152, 0.16))",
+    planchetteFilter: "drop-shadow(0 16px 24px rgba(24, 10, 22, 0.76))",
   },
   {
     id: "velvet",
@@ -149,8 +146,7 @@ export const BOARD_THEMES: BoardTheme[] = [
     candleHalo: "rgba(255, 142, 116, 0.6)",
     lanternGlow: "rgba(255, 194, 168, 0.2)",
     borderRim: "rgba(255, 194, 218, 0.18)",
-    planchetteFilter:
-      "drop-shadow(0 20px 36px rgba(6, 2, 12, 0.8)) drop-shadow(0 0 18px rgba(255, 140, 184, 0.16))",
+    planchetteFilter: "drop-shadow(0 16px 24px rgba(6, 2, 12, 0.82))",
   },
 ];
 

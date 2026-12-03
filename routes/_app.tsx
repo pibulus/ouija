@@ -3,9 +3,8 @@ import { asset, NONE, SELF, UNSAFE_INLINE, useCSP } from "$fresh/runtime.ts";
 
 const SITE_URL = "https://ghostnote.rip";
 const SITE_NAME = "Ghost Note";
-const TITLE = "Ghost Note - One Message From The Board";
-const DESCRIPTION =
-  "A one-message spirit board that opens directly into a tiny occult omen spelled by the planchette.";
+const TITLE = "Ghost Note";
+const DESCRIPTION = "A spirit board. One omen at a time.";
 const OG_IMAGE = `${SITE_URL}/og-image.png`;
 
 const structuredData = {
@@ -31,8 +30,10 @@ const structuredData = {
 
 export default function App({ Component }: PageProps) {
   useCSP((csp) => {
+    csp.directives.defaultSrc = [NONE];
     csp.directives.baseUri = [NONE];
     csp.directives.connectSrc = [SELF];
+    csp.directives.fontSrc = [SELF];
     csp.directives.formAction = [NONE];
     csp.directives.frameAncestors = [NONE];
     csp.directives.imgSrc = [SELF, "data:"];

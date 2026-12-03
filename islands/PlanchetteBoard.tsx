@@ -7,7 +7,12 @@ import {
   getBoardThemeById,
 } from "../utils/boardThemes.ts";
 import { BOARD_KEYS } from "../utils/boardVectorData.ts";
-import type { HauntName, OracleReading } from "../utils/oracleEngine.ts";
+import {
+  drawRandomSeedKey,
+  generateOracleReading,
+  type HauntName,
+  type OracleReading,
+} from "../utils/oracleEngine.ts";
 
 type Vec2 = { x: number; y: number };
 type SpelledToken = {
@@ -33,7 +38,6 @@ type HauntProfile = {
   overshootChance: number;
   hesitationChance: number;
   grainOpacity: number;
-  grainContrast: number;
   toneShift: number;
   finalHoldMs: number;
 };
@@ -52,8 +56,8 @@ const LANDING_DRIFT_PX = 1.1;
 const GOODBYE_DRIFT_PX = 1.4;
 const EMBER_LINGER_MS = 6500;
 const WORD_PAUSE_MS = 230;
-const FILM_GRAIN_MIN_FRAME_MS = 84;
-const FILM_GRAIN_FRAME_JITTER_MS = 90;
+const FILM_GRAIN_MIN_FRAME_MS = 105;
+const FILM_GRAIN_FRAME_JITTER_MS = 75;
 
 const HAUNT_PROFILES: Record<HauntName, HauntProfile> = {
   restless: {
@@ -63,8 +67,7 @@ const HAUNT_PROFILES: Record<HauntName, HauntProfile> = {
     driftMultiplier: 1.15,
     overshootChance: 0.34,
     hesitationChance: 0.14,
-    grainOpacity: 0.24,
-    grainContrast: 1.32,
+    grainOpacity: 0.22,
     toneShift: 1.06,
     finalHoldMs: 1350,
   },
@@ -75,8 +78,7 @@ const HAUNT_PROFILES: Record<HauntName, HauntProfile> = {
     driftMultiplier: 0.85,
     overshootChance: 0.22,
     hesitationChance: 0.14,
-    grainOpacity: 0.2,
-    grainContrast: 1.18,
+    grainOpacity: 0.19,
     toneShift: 0.84,
     finalHoldMs: 1750,
   },
@@ -87,8 +89,7 @@ const HAUNT_PROFILES: Record<HauntName, HauntProfile> = {
     driftMultiplier: 1,
     overshootChance: 0.18,
     hesitationChance: 0.16,
-    grainOpacity: 0.19,
-    grainContrast: 1.14,
+    grainOpacity: 0.18,
     toneShift: 0.94,
     finalHoldMs: 1550,
   },
@@ -99,8 +100,7 @@ const HAUNT_PROFILES: Record<HauntName, HauntProfile> = {
     driftMultiplier: 1.0,
     overshootChance: 0.26,
     hesitationChance: 0.1,
-    grainOpacity: 0.22,
-    grainContrast: 1.26,
+    grainOpacity: 0.2,
     toneShift: 1.14,
     finalHoldMs: 1350,
   },
@@ -129,6 +129,25 @@ function buildThemeCssVars(theme: BoardTheme): JSX.CSSProperties {
   } as JSX.CSSProperties;
 }
 
+// Group flat tokens into non-breaking word groups so narrow screens never split mid-word
+function groupWhisperTokens(tokens: SpelledToken[]): SpelledToken[][] {
+  const groups: SpelledToken[][] = [];
+  let current: SpelledToken[] = [];
+  for (const token of tokens) {
+    if (token.kind === "space" || token.kind === "sep") {
+      if (current.length) {
+        groups.push(current);
+        current = [];
+      }
+      groups.push([token]);
+    } else {
+      current.push(token);
+    }
+  }
+  if (current.length) groups.push(current);
+  return groups;
+}
+
 export default function PlanchetteBoard({
   initialReading,
   themeId = "charcoal",
@@ -140,10 +159,14 @@ export default function PlanchetteBoard({
   const sceneRef = useRef<HTMLElement | null>(null);
   const boardWrapRef = useRef<HTMLDivElement | null>(null);
   const boardRef = useRef<HTMLDivElement | null>(null);
+  const lanternRef = useRef<HTMLDivElement | null>(null);
   const planchetteRef = useRef<HTMLDivElement | null>(null);
   const filmCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const dustCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const backgroundAudioRef = useRef<HTMLAudioElement | null>(null);
+  const summonButtonRef = useRef<HTMLButtonElement | null>(null);
+  const resultRef = useRef<HTMLParagraphElement | null>(null);
+
   const hauntRef = useRef<HauntProfile>(
     HAUNT_PROFILES[initialReading.haunt] ?? HAUNT_PROFILES.heavy,
   );
@@ -151,7 +174,12 @@ export default function PlanchetteBoard({
   const emberTimersRef = useRef(
     new Map<string, ReturnType<typeof setTimeout>>(),
   );
+  const waitingPulseTimerRef = useRef<
+    ReturnType<typeof setTimeout> | undefined
+  >(undefined);
   const nearKeysRef = useRef(new Set<string>());
+  const nextNearKeysRef = useRef(new Set<string>());
+  const lastProxPointRef = useRef<Vec2>({ x: -9999, y: -9999 });
   const keyCentersRef = useRef(new Map<string, Vec2>());
   const boardSizeRef = useRef<Vec2>({ x: 0, y: 0 });
   const sceneSizeRef = useRef<Vec2>({ x: 0, y: 0 });
@@ -163,6 +191,9 @@ export default function PlanchetteBoard({
   const cameraOffsetRef = useRef<Vec2>({ x: 0, y: 0 });
   const runningRef = useRef(false);
   const cancelledRef = useRef(false);
+  const mutedRef = useRef(false);
+  const audioStartedRef = useRef(false);
+  const hasInteractedRef = useRef(false);
   const tokenCounterRef = useRef(0);
 
   const [reading, setReading] = useState<OracleReading>(initialReading);
@@ -171,6 +202,8 @@ export default function PlanchetteBoard({
   );
   const [boardReady, setBoardReady] = useState(false);
   const [drawingAnother, setDrawingAnother] = useState(false);
+  const [audioStarted, setAudioStarted] = useState(false);
+  const [muted, setMuted] = useState(false);
   const [spelledTokens, setSpelledTokens] = useState<SpelledToken[]>([]);
 
   const handleRegisterKey = useCallback(
@@ -184,18 +217,34 @@ export default function PlanchetteBoard({
     [],
   );
 
+  // Coalesced layout observer across board, scene, window & iOS visualViewport
   useEffect(() => {
     const boardEl = boardRef.current;
+    const sceneEl = sceneRef.current;
     if (!boardEl) return;
-    const recompute = () => recomputeLayout();
-    recompute();
+    let rafId = 0;
+    const scheduleRecompute = () => {
+      if (rafId) return;
+      rafId = requestAnimationFrame(() => {
+        rafId = 0;
+        recomputeLayout();
+      });
+    };
+    recomputeLayout();
     setBoardReady(true);
-    const resizeObserver = new ResizeObserver(recompute);
+    const resizeObserver = new ResizeObserver(scheduleRecompute);
     resizeObserver.observe(boardEl);
-    globalThis.addEventListener("resize", recompute);
+    if (sceneEl) resizeObserver.observe(sceneEl);
+    globalThis.addEventListener("resize", scheduleRecompute);
+    globalThis.visualViewport?.addEventListener("resize", scheduleRecompute);
     return () => {
+      if (rafId) cancelAnimationFrame(rafId);
       resizeObserver.disconnect();
-      globalThis.removeEventListener("resize", recompute);
+      globalThis.removeEventListener("resize", scheduleRecompute);
+      globalThis.visualViewport?.removeEventListener(
+        "resize",
+        scheduleRecompute,
+      );
     };
   }, []);
 
@@ -203,7 +252,7 @@ export default function PlanchetteBoard({
     const planchette = planchetteRef.current;
     if (!planchette) return;
     planchette.style.opacity = "0";
-    planchette.style.transform = "translate(-9999px, -9999px)";
+    planchette.style.transform = "translate3d(-9999px, -9999px, 0)";
   }, []);
 
   useEffect(() => {
@@ -221,6 +270,34 @@ export default function PlanchetteBoard({
   useEffect(() => {
     hauntRef.current = HAUNT_PROFILES[reading.haunt] ?? HAUNT_PROFILES.heavy;
   }, [reading]);
+
+  // Pause background loop on tab switch / phone lock
+  useEffect(() => {
+    const onVisibilityChange = () => {
+      const audio = backgroundAudioRef.current;
+      if (!audio) return;
+      if (document.hidden) {
+        audio.pause();
+      } else if (audioStartedRef.current && !mutedRef.current) {
+        const p = audio.play();
+        if (p) p.catch(() => {});
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    };
+  }, []);
+
+  // Move keyboard/SR focus cleanly after interactive phase transitions
+  useEffect(() => {
+    if (!hasInteractedRef.current) return;
+    if (phase === "complete") {
+      resultRef.current?.focus();
+    } else if (phase === "summoning") {
+      summonButtonRef.current?.focus();
+    }
+  }, [phase]);
 
   useEffect(() => {
     return () => {
@@ -240,7 +317,7 @@ export default function PlanchetteBoard({
         if (stopped || phase !== "summoning") return;
         pulseWaitingLetter();
         schedule();
-      }, randomBetween(1250, 2700));
+      }, randomBetween(1350, 2800));
     };
 
     schedule();
@@ -248,6 +325,10 @@ export default function PlanchetteBoard({
     return () => {
       stopped = true;
       if (timer !== undefined) globalThis.clearTimeout(timer);
+      if (waitingPulseTimerRef.current !== undefined) {
+        globalThis.clearTimeout(waitingPulseTimerRef.current);
+        waitingPulseTimerRef.current = undefined;
+      }
       keyElementsRef.current.forEach((el) => el.classList.remove("is-haunted"));
     };
   }, [phase]);
@@ -256,44 +337,88 @@ export default function PlanchetteBoard({
     if (runningRef.current || phase !== "summoning") {
       return;
     }
+    hasInteractedRef.current = true;
     setBoardReady(true);
     recomputeLayout();
     cancelledRef.current = false;
     setSpelledTokens([]);
     tokenCounterRef.current = 0;
     clearAllKeyStates();
-    try {
-      cueBackgroundAudio();
-    } catch {
-      // Audio autoplay policy fails gracefully
-    }
-    try {
-      openingTone();
-    } catch {
-      // Web Audio fails gracefully
+    if (!mutedRef.current) {
+      audioStartedRef.current = true;
+      setAudioStarted(true);
+      try {
+        cueBackgroundAudio();
+      } catch {
+        // Audio autoplay policy fails gracefully
+      }
+      void openingTone();
     }
     beginReading(reading);
   }
 
+  function handleToggleMute() {
+    const nextMuted = !mutedRef.current;
+    mutedRef.current = nextMuted;
+    setMuted(nextMuted);
+    const audio = backgroundAudioRef.current;
+    if (audio) {
+      if (nextMuted) {
+        audio.pause();
+      } else if (audioStartedRef.current) {
+        const p = audio.play();
+        if (p) p.catch(() => {});
+      }
+    }
+  }
+
   async function handleAskAnother() {
     if (drawingAnother || runningRef.current) return;
+    hasInteractedRef.current = true;
     setDrawingAnother(true);
     try {
-      const res = await fetch("/api/draw", {
-        headers: { Accept: "application/json" },
-        cache: "no-store",
-      });
-      if (!res.ok) throw new Error(`Draw failed: ${res.status}`);
-      const payload = await res.json() as { reading?: OracleReading };
-      if (!payload.reading) throw new Error("Empty reading");
+      const controller = new AbortController();
+      const timeout = globalThis.setTimeout(() => controller.abort(), 6000);
+      let nextReading: OracleReading | undefined;
+      try {
+        const res = await fetch("/api/draw", {
+          headers: { Accept: "application/json" },
+          cache: "no-store",
+          signal: controller.signal,
+        });
+        if (res.ok) {
+          const payload = (await res.json()) as { reading?: OracleReading };
+          nextReading = payload.reading;
+        }
+      } finally {
+        globalThis.clearTimeout(timeout);
+      }
+
+      if (!nextReading) {
+        // Offline / slow-network resilience: draw locally via Web Crypto
+        nextReading = await generateOracleReading({
+          seedKey: drawRandomSeedKey(),
+        });
+      }
+
       clearAllKeyStates();
       setSpelledTokens([]);
       tokenCounterRef.current = 0;
-      setReading(payload.reading);
+      setReading(nextReading);
       setPhase("summoning");
     } catch {
-      // Fallback: reload home if network drops
-      globalThis.location.href = "/";
+      try {
+        const fallback = await generateOracleReading({
+          seedKey: drawRandomSeedKey(),
+        });
+        clearAllKeyStates();
+        setSpelledTokens([]);
+        tokenCounterRef.current = 0;
+        setReading(fallback);
+        setPhase("summoning");
+      } catch {
+        // Stay gracefully on current omen rather than crashing offline
+      }
     } finally {
       setDrawingAnother(false);
     }
@@ -329,19 +454,16 @@ export default function PlanchetteBoard({
     const board = boardRef.current;
     if (!planchette || !board) return;
     recomputeLayout();
-    const centers = keyCentersRef.current;
-    if (!activeReading.steps.length || !centers.size) return;
+    if (!activeReading.steps.length || !keyCentersRef.current.size) return;
 
-    const boardSize = boardSizeRef.current;
-    const planchetteHeight = planchetteSizeRef.current.y || PLANCHETTE_SIZE;
-    const margin = planchetteHeight * 0.18;
-    const start = {
-      x: boardSize.x * 0.85,
-      y: Math.min(boardSize.y - margin, boardSize.y * 0.84),
-    };
-    const exit = {
-      x: boardSize.x * 0.18,
-      y: Math.min(boardSize.y - margin * 0.6, boardSize.y * 0.86),
+    const getBoardPoint = (nx: number, ny: number): Vec2 => {
+      const size = boardSizeRef.current;
+      const pHeight = planchetteSizeRef.current.y || PLANCHETTE_SIZE;
+      const margin = pHeight * 0.18;
+      return {
+        x: size.x * nx,
+        y: Math.min(size.y - margin, size.y * ny),
+      };
     };
 
     const haunt = HAUNT_PROFILES[activeReading.haunt] ?? HAUNT_PROFILES.heavy;
@@ -349,6 +471,7 @@ export default function PlanchetteBoard({
     const readingSpeed = speedPxPerSec * haunt.speedMultiplier;
     const readingPause = pauseMs * haunt.pauseMultiplier;
 
+    const start = getBoardPoint(0.85, 0.84);
     setPlanchettePosition(planchette, start);
     setLanternVisibility(1);
     await fade(planchette, 0, 1, 660);
@@ -367,7 +490,7 @@ export default function PlanchetteBoard({
       }
 
       if (step.kind === "fakeout") {
-        const fakePoint = centers.get(step.key);
+        const fakePoint = keyCentersRef.current.get(step.key);
         if (!fakePoint) continue;
         const fakeLanding = driftLanding(fakePoint, LANDING_DRIFT_PX * 1.6);
         await movePlanchetteWithSpring(
@@ -391,7 +514,7 @@ export default function PlanchetteBoard({
         continue;
       }
 
-      const point = centers.get(step.key);
+      const point = keyCentersRef.current.get(step.key);
       if (!point) continue;
 
       if (step.spaceBefore) {
@@ -400,16 +523,12 @@ export default function PlanchetteBoard({
       }
 
       const isWholeWord = step.key === "YES" || step.key === "NO";
-      const landing = driftLanding(
-        point,
-        LANDING_DRIFT_PX * haunt.driftMultiplier,
-      );
 
       if (step.key === lastKey) {
-        const liftPoint = {
+        const liftPoint = constrainToBoard({
           x: cursor.x + randomBetween(-14, 14),
           y: cursor.y - randomBetween(42, 66),
-        };
+        });
         await movePlanchetteWithSpring(
           planchette,
           cursor,
@@ -420,15 +539,20 @@ export default function PlanchetteBoard({
         if (cancelledRef.current) return;
         await delay(randomBetween(140, 210));
         if (cancelledRef.current) return;
+        const freshPoint = keyCentersRef.current.get(step.key) ?? point;
+        const freshLanding = driftLanding(
+          freshPoint,
+          LANDING_DRIFT_PX * haunt.driftMultiplier,
+        );
         await movePlanchetteWithSpring(
           planchette,
           liftPoint,
-          landing,
+          freshLanding,
           readingSpeed * 0.82,
           false,
         );
+        cursor = freshLanding;
       } else {
-        // Keep YES/NO strikes decisive; allow subtle eerie hesitations on letters
         if (!isWholeWord) {
           const falseTarget = pickHesitationTarget(step.key, point);
           if (falseTarget && Math.random() < haunt.hesitationChance) {
@@ -453,13 +577,19 @@ export default function PlanchetteBoard({
           }
         }
         if (cancelledRef.current) return;
+        const freshPoint = keyCentersRef.current.get(step.key) ?? point;
+        const freshLanding = driftLanding(
+          freshPoint,
+          LANDING_DRIFT_PX * haunt.driftMultiplier,
+        );
         await movePlanchetteWithSpring(
           planchette,
           cursor,
-          landing,
+          freshLanding,
           isWholeWord ? readingSpeed * 0.88 : readingSpeed,
           !isWholeWord,
         );
+        cursor = freshLanding;
       }
 
       if (cancelledRef.current) return;
@@ -482,12 +612,10 @@ export default function PlanchetteBoard({
       if (cancelledRef.current) return;
 
       coolKeyToEmber(step.key);
-      cursor = landing;
       lastKey = step.key;
       lastWasWholeWord = isWholeWord;
     }
 
-    // Signal decay: spirit loses grip mid-word and shivers toward GOODBYE
     if (activeReading.signalDecay) {
       softKnock();
       appendEllipsisToken();
@@ -495,8 +623,7 @@ export default function PlanchetteBoard({
       if (cancelledRef.current) return;
     }
 
-    // Final strike on GOODBYE
-    const goodbyePoint = centers.get("GOODBYE");
+    const goodbyePoint = keyCentersRef.current.get("GOODBYE");
     if (goodbyePoint) {
       const goodbyeLanding = driftLanding(
         goodbyePoint,
@@ -521,6 +648,7 @@ export default function PlanchetteBoard({
     await delay(260);
     if (cancelledRef.current) return;
 
+    const exit = getBoardPoint(0.18, 0.86);
     await movePlanchetteWithSpring(
       planchette,
       cursor,
@@ -535,7 +663,7 @@ export default function PlanchetteBoard({
     await fade(planchette, 1, 0, 740);
     if (cancelledRef.current) return;
 
-    planchette.style.transform = "translate(-9999px, -9999px)";
+    planchette.style.transform = "translate3d(-9999px, -9999px, 0)";
     await settleCamera();
   }
 
@@ -554,7 +682,7 @@ export default function PlanchetteBoard({
           tokenCounterRef.current += 1;
           additions.push({
             id: tokenCounterRef.current,
-            text: "—",
+            text: "·",
             kind: "sep",
           });
         } else {
@@ -586,12 +714,14 @@ export default function PlanchetteBoard({
     });
   }
 
+  const whisperGroups = groupWhisperTokens(spelledTokens);
+
   return (
     <section
       class={`board-scene theme-${theme.id} phase-${phase}`}
       style={buildThemeCssVars(theme)}
       ref={sceneRef}
-      aria-label="Spirit board reading"
+      aria-label="Spirit board"
       aria-busy={phase === "spelling"}
     >
       <div class="room-candle-ambience" aria-hidden="true" />
@@ -600,12 +730,25 @@ export default function PlanchetteBoard({
         class="dust-motes"
         aria-hidden="true"
       />
+      <div class="spooky-vignette" aria-hidden="true" />
+
+      {audioStarted && (
+        <button
+          type="button"
+          class="sound-toggle"
+          aria-pressed={muted}
+          aria-label={muted ? "Sound" : "Mute"}
+          onClick={handleToggleMute}
+        >
+          {muted ? "Sound" : "Mute"}
+        </button>
+      )}
 
       <div class="board-wrap" ref={boardWrapRef}>
         <div class="board-grid" ref={boardRef}>
           <SpiritBoard theme={theme} onRegisterKey={handleRegisterKey} />
           <div class="board-candle-wash" aria-hidden="true" />
-          <div class="board-lantern" aria-hidden="true" />
+          <div ref={lanternRef} class="board-lantern" aria-hidden="true" />
           <div ref={planchetteRef} class="planchette" aria-hidden="true">
             <img
               src="/planchette.png"
@@ -637,84 +780,104 @@ export default function PlanchetteBoard({
           aria-hidden="true"
         >
           <span class="live-whisper-track">
-            {spelledTokens.map((token) => (
-              <span
-                key={token.id}
-                class={token.kind === "space"
-                  ? "whisper-space"
-                  : token.kind === "sep"
-                  ? "whisper-sep"
-                  : token.kind === "word"
-                  ? "whisper-word"
-                  : "whisper-char"}
-              >
-                {token.text}
-              </span>
-            ))}
+            {whisperGroups.map((group) => {
+              const first = group[0];
+              if (first.kind === "space") {
+                return (
+                  <span key={first.id} class="whisper-space">
+                    {first.text}
+                  </span>
+                );
+              }
+              if (first.kind === "sep") {
+                return (
+                  <span key={first.id} class="whisper-sep">
+                    {first.text}
+                  </span>
+                );
+              }
+              return (
+                <span key={first.id} class="whisper-word-group">
+                  {group.map((token) => (
+                    <span
+                      key={token.id}
+                      class={token.kind === "word"
+                        ? "whisper-word"
+                        : "whisper-char"}
+                    >
+                      {token.text}
+                    </span>
+                  ))}
+                </span>
+              );
+            })}
           </span>
         </div>
       )}
 
-      <p
-        class={`oracle-result ${phase === "complete" ? "is-complete" : ""}`}
-        aria-live="polite"
-        aria-atomic="true"
-        role="status"
-      >
-        {phase === "complete"
-          ? (
-            <>
-              The board says <span>{reading.displayText}</span>
-            </>
-          )
-          : phase === "spelling"
-          ? "The board is moving."
-          : boardReady
-          ? "The board is waiting."
-          : "The board is waking."}
-      </p>
+      <div class={`oracle-dock ${phase === "complete" ? "is-complete" : ""}`}>
+        <p
+          ref={resultRef}
+          tabIndex={phase === "complete" ? -1 : undefined}
+          class={`oracle-result ${phase === "complete" ? "is-complete" : ""}`}
+          aria-live="polite"
+          aria-atomic="true"
+          role="status"
+        >
+          {phase === "complete"
+            ? (
+              <>
+                <span class="sr-only">Omen:</span>
+                <span class="oracle-omen">{reading.displayText}</span>
+              </>
+            )
+            : phase === "spelling"
+            ? "Moving"
+            : ""}
+        </p>
 
-      {phase === "summoning" && (
-        <div class="summon-actions">
-          <p class="ritual-prompt" aria-hidden="true">Ask in silence.</p>
-          <button
-            class="oracle-action summon-action"
-            type="button"
-            disabled={!boardReady}
-            onClick={handleSummon}
-            aria-label="Summon the board"
-          >
-            Summon
-          </button>
-        </div>
-      )}
+        {phase === "summoning" && (
+          <div class="summon-actions">
+            <button
+              ref={summonButtonRef}
+              class="oracle-action summon-action"
+              type="button"
+              disabled={!boardReady}
+              onClick={handleSummon}
+              aria-label="Summon"
+            >
+              Summon
+            </button>
+          </div>
+        )}
 
-      {phase === "complete" && (
-        <div class="reading-actions">
-          <a
-            class="oracle-action"
-            href="/"
-            aria-label="Return for another daily omen tomorrow"
-          >
-            Ask Tomorrow
-          </a>
-          <button
-            type="button"
-            class="ask-another-link"
-            disabled={drawingAnother}
-            onClick={handleAskAnother}
-          >
-            {drawingAnother ? "Listening..." : "Ask Another"}
-          </button>
-        </div>
-      )}
+        {phase === "complete" && (
+          <div class="reading-actions">
+            <button
+              type="button"
+              class="oracle-action"
+              disabled={drawingAnother}
+              onClick={handleAskAnother}
+              aria-label="Again"
+            >
+              {drawingAnother ? "Wait" : "Again"}
+            </button>
+          </div>
+        )}
+      </div>
     </section>
   );
 
   function clearAllKeyStates() {
+    if (waitingPulseTimerRef.current !== undefined) {
+      globalThis.clearTimeout(waitingPulseTimerRef.current);
+      waitingPulseTimerRef.current = undefined;
+    }
     emberTimersRef.current.forEach((timer) => globalThis.clearTimeout(timer));
     emberTimersRef.current.clear();
     nearKeysRef.current.clear();
+    nextNearKeysRef.current.clear();
+    lastProxPointRef.current = { x: -9999, y: -9999 };
     keyElementsRef.current.forEach((el) => {
       el.classList.remove("is-active", "is-ember", "is-near", "is-haunted");
     });
@@ -725,6 +888,8 @@ export default function PlanchetteBoard({
       keyElementsRef.current.get(key)?.classList.remove("is-near");
     });
     nearKeysRef.current.clear();
+    nextNearKeysRef.current.clear();
+    lastProxPointRef.current = { x: -9999, y: -9999 };
   }
 
   function activateKeyStrike(key: string) {
@@ -743,9 +908,15 @@ export default function PlanchetteBoard({
     const el = keyElementsRef.current.get(key);
     if (!el) return;
     el.classList.remove("is-active");
-    el.classList.remove("is-ember");
-    void el.getBoundingClientRect();
-    el.classList.add("is-ember");
+    const wasEmber = el.classList.contains("is-ember");
+    if (wasEmber) {
+      el.classList.remove("is-ember");
+      requestAnimationFrame(() => {
+        if (!cancelledRef.current) el.classList.add("is-ember");
+      });
+    } else {
+      el.classList.add("is-ember");
+    }
 
     const prevTimer = emberTimersRef.current.get(key);
     if (prevTimer !== undefined) globalThis.clearTimeout(prevTimer);
@@ -764,13 +935,20 @@ export default function PlanchetteBoard({
   }
 
   function updateProximityGlow(point: Vec2) {
+    const last = lastProxPointRef.current;
+    if (Math.abs(point.x - last.x) < 1.5 && Math.abs(point.y - last.y) < 1.5) {
+      return;
+    }
+    lastProxPointRef.current = { x: point.x, y: point.y };
+
     const board = boardSizeRef.current;
     if (!board.x || !board.y) return;
     const radius = board.x * 0.088;
     const radiusSq = radius * radius;
     const centers = keyCentersRef.current;
     const prevNear = nearKeysRef.current;
-    const nextNear = new Set<string>();
+    const nextNear = nextNearKeysRef.current;
+    nextNear.clear();
 
     for (const [key, center] of centers.entries()) {
       const dx = center.x - point.x;
@@ -790,13 +968,15 @@ export default function PlanchetteBoard({
         keyElementsRef.current.get(key)?.classList.add("is-near");
       }
     }
+
     nearKeysRef.current = nextNear;
+    nextNearKeysRef.current = prevNear;
   }
 
   function setLanternVisibility(opacity: number) {
-    const board = boardRef.current;
-    if (!board) return;
-    board.style.setProperty("--lantern-opacity", opacity.toFixed(2));
+    const lantern = lanternRef.current;
+    if (!lantern) return;
+    lantern.style.opacity = opacity.toFixed(2);
   }
 
   function pulseWaitingLetter() {
@@ -804,10 +984,13 @@ export default function PlanchetteBoard({
     const key = keys[Math.floor(Math.random() * keys.length)]?.key;
     if (!key) return;
     setKeyHaunted(key, true);
-    globalThis.setTimeout(
-      () => setKeyHaunted(key, false),
-      randomBetween(560, 1020),
-    );
+    if (waitingPulseTimerRef.current !== undefined) {
+      globalThis.clearTimeout(waitingPulseTimerRef.current);
+    }
+    waitingPulseTimerRef.current = globalThis.setTimeout(() => {
+      setKeyHaunted(key, false);
+      waitingPulseTimerRef.current = undefined;
+    }, randomBetween(560, 1020));
   }
 
   function pickHesitationTarget(targetKey: string, targetPoint: Vec2) {
@@ -928,21 +1111,16 @@ export default function PlanchetteBoard({
     const drift = performance.now();
     const rotation = Math.sin(drift / 240) * 1.2 + Math.sin(drift / 97) * 0.42;
     const scale = 1 + Math.sin(drift / 350) * 0.006;
-    el.style.transform = `translate(${(point.x - anchorX).toFixed(2)}px, ${
+    el.style.transform = `translate3d(${(point.x - anchorX).toFixed(2)}px, ${
       (point.y - anchorY).toFixed(2)
-    }px) rotate(${rotation.toFixed(2)}deg) scale(${scale.toFixed(3)})`;
+    }px, 0) rotate(${rotation.toFixed(2)}deg) scale(${scale.toFixed(3)})`;
 
-    const board = boardRef.current;
-    const boardSize = boardSizeRef.current;
-    if (board && boardSize.x > 0 && boardSize.y > 0) {
-      board.style.setProperty(
-        "--lantern-x",
-        `${((point.x / boardSize.x) * 100).toFixed(2)}%`,
-      );
-      board.style.setProperty(
-        "--lantern-y",
-        `${((point.y / boardSize.y) * 100).toFixed(2)}%`,
-      );
+    // GPU-composited lantern movement (zero radial-gradient repaint)
+    const lantern = lanternRef.current;
+    if (lantern) {
+      lantern.style.transform = `translate3d(${point.x.toFixed(1)}px, ${
+        point.y.toFixed(1)
+      }px, 0) translate(-50%, -50%)`;
     }
 
     updateProximityGlow(point);
@@ -994,8 +1172,8 @@ export default function PlanchetteBoard({
         max: -base,
       };
     }
-    const range = Math.min(110, Math.max(0, (viewport - board) / 2));
-    return { min: -range, max: range };
+    // Never push a non-overflowing axis off-center (prevents tall-phone top void)
+    return { min: 0, max: 0 };
   }
 
   function setCameraOffset(offset: Vec2) {
@@ -1034,14 +1212,28 @@ export default function PlanchetteBoard({
       .matches ?? false;
   }
 
+  // Pre-baked 32x32 dust sprite (zero per-frame gradient GC) + visibility pause
   function startDustMotes(canvas: HTMLCanvasElement) {
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
     let stopped = false;
     let rafId = 0;
 
+    const sprite = document.createElement("canvas");
+    sprite.width = 32;
+    sprite.height = 32;
+    const sCtx = sprite.getContext("2d");
+    if (sCtx) {
+      const grad = sCtx.createRadialGradient(16, 16, 0, 16, 16, 16);
+      grad.addColorStop(0, "rgba(255, 234, 190, 1)");
+      grad.addColorStop(0.45, "rgba(255, 198, 128, 0.45)");
+      grad.addColorStop(1, "rgba(255, 198, 128, 0)");
+      sCtx.fillStyle = grad;
+      sCtx.fillRect(0, 0, 32, 32);
+    }
+
     const motes: DustMote[] = [];
-    const MOTE_COUNT = 26;
+    const MOTE_COUNT = 24;
 
     const resize = () => {
       const w = Math.max(320, Math.floor(globalThis.innerWidth / 2));
@@ -1057,8 +1249,8 @@ export default function PlanchetteBoard({
             y: Math.random() * h,
             vx: randomBetween(-0.08, 0.14),
             vy: randomBetween(-0.18, -0.04),
-            r: randomBetween(0.7, 2.1),
-            alpha: randomBetween(0.08, 0.28),
+            r: randomBetween(1.8, 4.8),
+            alpha: randomBetween(0.08, 0.26),
             phase: Math.random() * Math.PI * 2,
             speed: randomBetween(0.0005, 0.0014),
           });
@@ -1066,11 +1258,11 @@ export default function PlanchetteBoard({
       }
     };
 
-    resize();
-    globalThis.addEventListener("resize", resize);
-
     const tick = (now: number) => {
-      if (stopped) return;
+      if (stopped || document.hidden) {
+        rafId = 0;
+        return;
+      }
       const w = canvas.width;
       const h = canvas.height;
       ctx.clearRect(0, 0, w, h);
@@ -1088,40 +1280,38 @@ export default function PlanchetteBoard({
 
         const twinkle = 0.55 +
           0.45 * Math.sin(now * mote.speed * 1.9 + mote.phase);
-        const alpha = mote.alpha * twinkle;
-        const grad = ctx.createRadialGradient(
-          mote.x,
-          mote.y,
-          0,
-          mote.x,
-          mote.y,
-          mote.r * 2.4,
-        );
-        grad.addColorStop(0, `rgba(255, 232, 184, ${alpha.toFixed(3)})`);
-        grad.addColorStop(
-          0.5,
-          `rgba(255, 198, 128, ${(alpha * 0.45).toFixed(3)})`,
-        );
-        grad.addColorStop(1, "rgba(255, 198, 128, 0)");
-
-        ctx.fillStyle = grad;
-        ctx.beginPath();
-        ctx.arc(mote.x, mote.y, mote.r * 2.4, 0, Math.PI * 2);
-        ctx.fill();
+        ctx.globalAlpha = mote.alpha * twinkle;
+        const size = mote.r * 2;
+        ctx.drawImage(sprite, mote.x - mote.r, mote.y - mote.r, size, size);
       }
-
+      ctx.globalAlpha = 1;
       rafId = requestAnimationFrame(tick);
     };
 
-    rafId = requestAnimationFrame(tick);
+    const onVisibility = () => {
+      if (stopped) return;
+      if (document.hidden && rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+      } else if (!document.hidden && !rafId) {
+        rafId = requestAnimationFrame(tick);
+      }
+    };
+
+    resize();
+    globalThis.addEventListener("resize", resize);
+    document.addEventListener("visibilitychange", onVisibility);
+    if (!document.hidden) rafId = requestAnimationFrame(tick);
 
     return () => {
       stopped = true;
-      cancelAnimationFrame(rafId);
+      if (rafId) cancelAnimationFrame(rafId);
       globalThis.removeEventListener("resize", resize);
+      document.removeEventListener("visibilitychange", onVisibility);
     };
   }
 
+  // Pre-baked 4-frame sepia grain sprite loop (zero per-tick ImageData GC)
   function startFilmGrain(
     canvas: HTMLCanvasElement,
     profileRef: { current: HauntProfile },
@@ -1131,139 +1321,102 @@ export default function PlanchetteBoard({
     let stopped = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
 
-    const resize = () => {
-      const width = Math.max(
-        180,
-        Math.min(460, Math.floor(globalThis.innerWidth / 2.4)),
-      );
-      const height = Math.max(
-        140,
-        Math.min(320, Math.floor(globalThis.innerHeight / 2.4)),
-      );
-      if (canvas.width !== width || canvas.height !== height) {
-        canvas.width = width;
-        canvas.height = height;
+    const W = 240;
+    const H = 160;
+    canvas.width = W;
+    canvas.height = H;
+
+    const frames: HTMLCanvasElement[] = [];
+    for (let f = 0; f < 4; f += 1) {
+      const off = document.createElement("canvas");
+      off.width = W;
+      off.height = H;
+      const oCtx = off.getContext("2d");
+      if (oCtx) {
+        const image = oCtx.createImageData(W, H);
+        const data = image.data;
+        for (let i = 0; i < data.length; i += 4) {
+          const v = Math.random() * 255;
+          const speck = Math.random() > 0.56 ? 20 : 8;
+          data[i] = Math.min(255, v * 1.06);
+          data[i + 1] = v * 0.94;
+          data[i + 2] = v * 0.78;
+          data[i + 3] = speck;
+        }
+        oCtx.putImageData(image, 0, 0);
       }
-    };
+      frames.push(off);
+    }
+
+    let frameIdx = 0;
 
     const render = () => {
-      if (stopped) return;
+      if (stopped || document.hidden) return;
       const haunt = profileRef.current;
-      resize();
-      drawFilmGrainFrame(ctx, canvas.width, canvas.height);
+      ctx.clearRect(0, 0, W, H);
+      ctx.drawImage(frames[frameIdx], 0, 0);
+      frameIdx = (frameIdx + 1) % frames.length;
+
+      // Occasional subtle vintage scratch
+      if (Math.random() > 0.72) {
+        const x = Math.random() * W;
+        ctx.save();
+        ctx.globalAlpha = 0.04 + Math.random() * 0.08;
+        ctx.strokeStyle = Math.random() > 0.3 ? "#ffedc4" : "#1c1420";
+        ctx.lineWidth = 0.5 + Math.random() * 0.7;
+        ctx.beginPath();
+        ctx.moveTo(x, Math.random() * H * 0.14);
+        ctx.lineTo(x + (Math.random() * 8 - 4), H - Math.random() * H * 0.16);
+        ctx.stroke();
+        ctx.restore();
+      }
+
       canvas.style.setProperty(
         "--grain-jitter-x",
-        `${(Math.random() * 6 - 3).toFixed(2)}px`,
-      );
-      canvas.style.setProperty(
-        "--grain-jitter-y",
         `${(Math.random() * 5 - 2.5).toFixed(2)}px`,
       );
       canvas.style.setProperty(
-        "--grain-opacity",
-        (haunt.grainOpacity + Math.random() * 0.05).toFixed(3),
+        "--grain-jitter-y",
+        `${(Math.random() * 4 - 2).toFixed(2)}px`,
       );
       canvas.style.setProperty(
-        "--grain-contrast",
-        (haunt.grainContrast + Math.random() * 0.14).toFixed(3),
+        "--grain-opacity",
+        (haunt.grainOpacity + Math.random() * 0.04).toFixed(3),
       );
     };
 
     const schedule = () => {
+      if (stopped || document.hidden) return;
       timer = globalThis.setTimeout(() => {
         render();
-        if (!stopped) schedule();
+        if (!stopped && !document.hidden) schedule();
       }, FILM_GRAIN_MIN_FRAME_MS + Math.random() * FILM_GRAIN_FRAME_JITTER_MS);
     };
 
-    render();
-    schedule();
-    globalThis.addEventListener("resize", resize);
+    const onVisibility = () => {
+      if (stopped) return;
+      if (document.hidden) {
+        if (timer !== undefined) {
+          globalThis.clearTimeout(timer);
+          timer = undefined;
+        }
+      } else {
+        render();
+        schedule();
+      }
+    };
+
+    document.addEventListener("visibilitychange", onVisibility);
+    if (!document.hidden) {
+      render();
+      schedule();
+    }
 
     return () => {
       stopped = true;
       if (timer !== undefined) globalThis.clearTimeout(timer);
-      globalThis.removeEventListener("resize", resize);
+      document.removeEventListener("visibilitychange", onVisibility);
     };
-  }
-
-  function drawFilmGrainFrame(
-    ctx: CanvasRenderingContext2D,
-    width: number,
-    height: number,
-  ) {
-    const image = ctx.createImageData(width, height);
-    const data = image.data;
-    const baseAlpha = 12 + Math.random() * 11;
-
-    for (let i = 0; i < data.length; i += 4) {
-      const value = Math.random() * 255;
-      const speck = Math.random() > 0.56 ? baseAlpha : baseAlpha * 0.38;
-      data[i] = Math.min(255, value * 1.04);
-      data[i + 1] = value * 0.96;
-      data[i + 2] = value * 0.84;
-      data[i + 3] = speck;
-    }
-
-    ctx.clearRect(0, 0, width, height);
-    ctx.putImageData(image, 0, 0);
-
-    ctx.save();
-    drawDust(ctx, width, height);
-    drawScratches(ctx, width, height);
-    drawGateFlicker(ctx, width, height);
-    ctx.restore();
-  }
-
-  function drawDust(
-    ctx: CanvasRenderingContext2D,
-    width: number,
-    height: number,
-  ) {
-    const count = 6 + Math.floor(Math.random() * 12);
-    for (let i = 0; i < count; i += 1) {
-      const x = Math.random() * width;
-      const y = Math.random() * height;
-      const radius = 0.4 + Math.random() * 1.4;
-      ctx.globalAlpha = 0.05 + Math.random() * 0.14;
-      ctx.fillStyle = Math.random() > 0.35 ? "#f8e3b8" : "#0b0710";
-      ctx.beginPath();
-      ctx.arc(x, y, radius, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  }
-
-  function drawScratches(
-    ctx: CanvasRenderingContext2D,
-    width: number,
-    height: number,
-  ) {
-    if (Math.random() > 0.74) return;
-    const count = 1 + Math.floor(Math.random() * 3);
-    for (let i = 0; i < count; i += 1) {
-      const x = Math.random() * width;
-      const lean = Math.random() * 10 - 5;
-      ctx.globalAlpha = 0.04 + Math.random() * 0.11;
-      ctx.strokeStyle = Math.random() > 0.25 ? "#ffedc4" : "#1c1420";
-      ctx.lineWidth = 0.45 + Math.random() * 1.05;
-      ctx.beginPath();
-      ctx.moveTo(x, Math.random() * height * 0.14);
-      ctx.lineTo(x + lean, height - Math.random() * height * 0.18);
-      ctx.stroke();
-    }
-  }
-
-  function drawGateFlicker(
-    ctx: CanvasRenderingContext2D,
-    width: number,
-    height: number,
-  ) {
-    if (Math.random() > 0.56) return;
-    const y = Math.random() * height;
-    const bandHeight = 2 + Math.random() * 8;
-    ctx.globalAlpha = 0.025 + Math.random() * 0.045;
-    ctx.fillStyle = Math.random() > 0.5 ? "#ffedc2" : "#160f1d";
-    ctx.fillRect(0, y, width, bandHeight);
   }
 
   function clamp(value: number, min: number, max: number) {
@@ -1302,18 +1455,23 @@ export default function PlanchetteBoard({
     return min + Math.random() * (max - min);
   }
 
+  // Clamped-dt tween so sleep / tab-switch resumes smoothly instead of teleporting
   async function rafTween(
     durationMs: number,
     render: (progress: number) => void,
   ) {
-    const start = performance.now();
+    let lastNow = performance.now();
+    let elapsed = 0;
     await new Promise<void>((resolve) => {
       const tick = (now: number) => {
         if (cancelledRef.current) {
           resolve();
           return;
         }
-        const t = Math.min(1, (now - start) / durationMs);
+        const dt = Math.min(50, Math.max(0, now - lastNow));
+        lastNow = now;
+        elapsed += dt;
+        const t = Math.min(1, elapsed / Math.max(durationMs, 1));
         render(t);
         if (t < 1) requestAnimationFrame(tick);
         else resolve();
@@ -1387,13 +1545,17 @@ export default function PlanchetteBoard({
       }
     }
     keyCentersRef.current = centers;
+    if (!isMobileCameraEnabled()) {
+      setCameraOffset({ x: 0, y: 0 });
+    }
   }
 
   function cueBackgroundAudio() {
+    if (mutedRef.current) return;
     try {
       const audio = backgroundAudioRef.current;
       if (!audio) return;
-      audio.volume = 0.28;
+      audio.volume = 0.24;
       if (audio.paused) {
         const playPromise = audio.play();
         if (playPromise) playPromise.catch(() => {});
@@ -1404,13 +1566,15 @@ export default function PlanchetteBoard({
   }
 
   function getSpiritAudioContext() {
+    if (mutedRef.current) return null;
     try {
       const spiritGlobal = globalThis as typeof globalThis & {
         __spiritAudio?: AudioContext;
       };
       const ctx = spiritGlobal.__spiritAudio ?? new AudioContext();
       spiritGlobal.__spiritAudio = ctx;
-      if (ctx.state === "suspended") {
+      const state = ctx.state as string;
+      if (state === "suspended" || state === "interrupted") {
         void ctx.resume().catch(() => {});
       }
       return ctx;
@@ -1419,10 +1583,14 @@ export default function PlanchetteBoard({
     }
   }
 
-  function openingTone() {
+  async function openingTone() {
     try {
       const ctx = getSpiritAudioContext();
       if (!ctx) return;
+      const state = ctx.state as string;
+      if (state === "suspended" || state === "interrupted") {
+        await ctx.resume().catch(() => {});
+      }
       const now = ctx.currentTime;
       const shift = hauntRef.current.toneShift;
       playTone(ctx, "sine", 88 * shift, 0.024, now, 0.08, 1.1);
@@ -1439,11 +1607,9 @@ export default function PlanchetteBoard({
       const now = ctx.currentTime;
       const shift = hauntRef.current.toneShift;
       if (verdict === "YES") {
-        // Warm rising fifth
         playTone(ctx, "sine", 196 * shift, 0.022, now, 0.05, 0.65);
         playTone(ctx, "triangle", 294 * shift, 0.012, now + 0.06, 0.08, 0.72);
       } else {
-        // Low ominous minor drop
         playTone(ctx, "triangle", 138 * shift, 0.024, now, 0.04, 0.72);
         playTone(ctx, "sine", 104 * shift, 0.018, now + 0.07, 0.07, 0.85);
       }
@@ -1521,6 +1687,10 @@ export default function PlanchetteBoard({
       gain.gain.linearRampToValueAtTime(volume, start + attack);
       gain.gain.exponentialRampToValueAtTime(0.00001, start + duration);
       osc.connect(gain).connect(ctx.destination);
+      osc.onended = () => {
+        osc.disconnect();
+        gain.disconnect();
+      };
       osc.start(start);
       osc.stop(start + duration + 0.04);
     } catch {

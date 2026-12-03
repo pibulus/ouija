@@ -18,12 +18,15 @@ export async function handler(
   const host = (req.headers.get("host") ?? url.host).toLowerCase();
   const isLocal = host.startsWith("127.0.0.1") || host.startsWith("localhost");
 
-  if (!isLocal && (req.headers.get("x-forwarded-proto") === "http" || host === "www.ghostnote.rip")) {
-    const targetHost = host === "www.ghostnote.rip" ? "ghostnote.rip" : host;
+  if (
+    !isLocal &&
+    (req.headers.get("x-forwarded-proto") === "http" ||
+      host === "www.ghostnote.rip")
+  ) {
     return new Response(null, {
       status: 301,
       headers: {
-        Location: `https://${targetHost}${path}${url.search}`,
+        Location: `https://ghostnote.rip${path}${url.search}`,
         "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
       },
     });
@@ -40,7 +43,10 @@ export async function handler(
     });
   }
 
-  if (path !== "/robots.txt" && path !== "/sitemap.xml" && !path.startsWith("/.well-known/")) {
+  if (
+    path !== "/robots.txt" && path !== "/sitemap.xml" &&
+    !path.startsWith("/.well-known/")
+  ) {
     const ua = req.headers.get("user-agent") ?? "";
     if (ua && !GOOD_BOT_RE.test(ua) && BAD_BOT_RE.test(ua)) {
       return new Response("Forbidden", {
@@ -58,7 +64,12 @@ export async function handler(
   const response = await ctx.next();
   const headers = new Headers(response.headers);
 
-  headers.set("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
+  if (!isLocal) {
+    headers.set(
+      "Strict-Transport-Security",
+      "max-age=31536000; includeSubDomains",
+    );
+  }
   headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
   headers.set("X-Content-Type-Options", "nosniff");
   headers.set("X-Frame-Options", "DENY");

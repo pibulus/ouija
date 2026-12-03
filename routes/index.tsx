@@ -36,7 +36,7 @@ export const handler: Handlers<HomeData> = {
       : crypto.randomUUID();
     const readingDay = getReadingDay();
 
-    const seedOverride = url.searchParams.get("seed")?.trim();
+    const seedOverride = url.searchParams.get("seed")?.trim().slice(0, 64);
     const seedKey = seedOverride ? `preview:${seedOverride}` : deviceId;
 
     const [reading, themeIndex] = await Promise.all([
@@ -81,18 +81,16 @@ export default function Home({ data }: PageProps<HomeData>) {
   const { reading, themeId } = data;
 
   return (
-    <>
-      <div class="spooky-vignette" aria-hidden="true"></div>
-
-      <main id="main-content" class="page-shell" aria-label="Ghost Note oracle">
-        <h1 class="sr-only">Ghost Note</h1>
-        <p class="sr-only">
-          A haunted spirit board oracle. Hold a question in silence, summon the
-          reading, and watch the planchette spell an answer.
-        </p>
-        <PlanchetteBoard initialReading={reading} themeId={themeId} />
-      </main>
-    </>
+    <main
+      id="main-content"
+      tabIndex={-1}
+      class="page-shell"
+      aria-label="Ghost Note"
+    >
+      <h1 class="sr-only">Ghost Note</h1>
+      <p class="sr-only">Ghost Note spirit board.</p>
+      <PlanchetteBoard initialReading={reading} themeId={themeId} />
+    </main>
   );
 }
 

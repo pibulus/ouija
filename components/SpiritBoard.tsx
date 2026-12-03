@@ -22,7 +22,7 @@ export default function SpiritBoard({ theme, onRegisterKey }: Props) {
       viewBox={`0 0 ${BOARD_VIEWBOX_WIDTH} ${BOARD_VIEWBOX_HEIGHT}`}
       preserveAspectRatio="xMidYMid meet"
       role="img"
-      aria-label={`Spirit board rendered in the ${theme.label} palette`}
+      aria-label="Spirit board"
     >
       <defs>
         <radialGradient
@@ -103,7 +103,7 @@ export default function SpiritBoard({ theme, onRegisterKey }: Props) {
           <feTurbulence
             type="fractalNoise"
             baseFrequency="0.72"
-            numOctaves="3"
+            numOctaves="2"
             seed="19"
             stitchTiles="stitch"
             result="noise"

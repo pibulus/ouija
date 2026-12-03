@@ -1,7 +1,7 @@
 {
   "name": "Ghost Note",
   "short_name": "Ghost Note",
-  "description": "A one-message spirit board that opens directly into a tiny occult omen.",
+  "description": "A spirit board. One omen at a time.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

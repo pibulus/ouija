@@ -14,6 +14,7 @@ export const handler: Handlers = {
       headers: {
         "Content-Type": "application/json; charset=utf-8",
         "Cache-Control": "private, no-store",
+        "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'",
       },
     });
   },

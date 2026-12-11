@@ -39,9 +39,9 @@ export default function SpiritBoard({ theme, onRegisterKey }: Props) {
         </radialGradient>
 
         <radialGradient id="board-edge-shadow" cx="50%" cy="50%" r="58%">
-          <stop offset="48%" stop-color="rgba(0,0,0,0)" />
-          <stop offset="86%" stop-color="rgba(6,3,8,0.28)" />
-          <stop offset="100%" stop-color="rgba(4,2,6,0.62)" />
+          <stop offset="42%" stop-color="rgba(0,0,0,0)" />
+          <stop offset="78%" stop-color="rgba(6,3,8,0.44)" />
+          <stop offset="100%" stop-color="rgba(3,1,5,0.82)" />
         </radialGradient>
 
         <radialGradient
@@ -127,6 +127,15 @@ export default function SpiritBoard({ theme, onRegisterKey }: Props) {
         fill="url(#board-surface-grad)"
       />
 
+      {/* Restored vintage distressed woodcut print / slate surface */}
+      <image
+        href={theme.boardTexture}
+        width={BOARD_VIEWBOX_WIDTH}
+        height={BOARD_VIEWBOX_HEIGHT}
+        preserveAspectRatio="none"
+        class={`board-print-texture mode-${theme.textureMode}`}
+      />
+
       {/* Organic paper / wood grain */}
       <rect
         width={BOARD_VIEWBOX_WIDTH}
@@ -138,10 +147,10 @@ export default function SpiritBoard({ theme, onRegisterKey }: Props) {
       {/* Living candlelight wash radiating from top-left woodcut candle */}
       <g class="board-candle-light" aria-hidden="true">
         <ellipse
-          cx={BOARD_CANDLE_FLAME.x + 12}
-          cy={BOARD_CANDLE_FLAME.y + 8}
-          rx="320"
-          ry="240"
+          cx={BOARD_CANDLE_FLAME.x + 14}
+          cy={BOARD_CANDLE_FLAME.y + 12}
+          rx="420"
+          ry="310"
           fill="url(#candle-pool-grad)"
         />
       </g>
@@ -154,7 +163,10 @@ export default function SpiritBoard({ theme, onRegisterKey }: Props) {
       />
 
       {/* Carved frame, corner ornaments & OUIJA header */}
-      <g class="board-ornaments" transform={BOARD_PATH_TRANSFORM}>
+      <g
+        class={`board-ornaments mode-${theme.textureMode}`}
+        transform={BOARD_PATH_TRANSFORM}
+      >
         <path class="board-frame-art" d={BOARD_FRAME_PATH} />
         <path class="board-title-art" d={BOARD_TITLE_PATH} />
       </g>
@@ -179,7 +191,7 @@ export default function SpiritBoard({ theme, onRegisterKey }: Props) {
       </g>
 
       {/* Independent lifted woodcut letter components */}
-      <g class="board-keys-layer">
+      <g class={`board-keys-layer mode-${theme.textureMode}`}>
         {BOARD_KEYS.map((item) => {
           const cx = item.x * BOARD_VIEWBOX_WIDTH;
           const cy = item.y * BOARD_VIEWBOX_HEIGHT;

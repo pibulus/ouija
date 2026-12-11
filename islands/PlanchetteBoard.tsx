@@ -249,11 +249,15 @@ export default function PlanchetteBoard({
   }, []);
 
   useEffect(() => {
+    if (!boardReady || phase !== "summoning") return;
     const planchette = planchetteRef.current;
-    if (!planchette) return;
-    planchette.style.opacity = "0";
-    planchette.style.transform = "translate3d(-9999px, -9999px, 0)";
-  }, []);
+    const board = boardSizeRef.current;
+    if (!planchette || !board.x || !board.y) return;
+    const restPoint = { x: board.x * 0.5, y: board.y * 0.63 };
+    setPlanchettePosition(planchette, restPoint);
+    planchette.style.opacity = "0.78";
+    setLanternVisibility(0.45);
+  }, [boardReady, phase]);
 
   useEffect(() => {
     const canvas = filmCanvasRef.current;
@@ -725,6 +729,7 @@ export default function PlanchetteBoard({
       aria-busy={phase === "spelling"}
     >
       <div class="room-candle-ambience" aria-hidden="true" />
+      <div class="parlour-mist" aria-hidden="true" />
       <canvas
         ref={dustCanvasRef}
         class="dust-motes"
